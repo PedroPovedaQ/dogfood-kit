@@ -24,13 +24,14 @@
  * @property {number} [maxSteps]
  * @property {number} [durationMs]
  * @property {number} [maxAdvice]
+ * @property {ReturnType<typeof import('./reports.mjs').createReports> | null} [reports] Enables `{"action":"report_bug", ...}`.
  */
 /**
  * Run one worker shift: one JSON action per turn until done, out of steps, out of budget or uncertain.
  * @param {ShiftOptions} options
  * @returns {Promise<ShiftReport>}
  */
-export function shift({ run, job, actions, chat, tiles, arm, tenant, maxSteps, durationMs, maxAdvice, }: ShiftOptions): Promise<ShiftReport>;
+export function shift({ run, job, actions, chat, tiles, arm, tenant, maxSteps, durationMs, maxAdvice, reports, }: ShiftOptions): Promise<ShiftReport>;
 export type Job = {
     identity: string;
     role: string;
@@ -74,4 +75,8 @@ export type ShiftOptions = {
     maxSteps?: number;
     durationMs?: number;
     maxAdvice?: number;
+    /**
+     * Enables `{"action":"report_bug", ...}`.
+     */
+    reports?: ReturnType<typeof import("./reports.mjs").createReports> | null;
 };

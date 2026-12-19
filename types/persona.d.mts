@@ -1,8 +1,12 @@
 /**
  * Run one tool-using employee. The host supplies a confined /work transport,
  * never a function that evaluates worker input in the coordinator process.
+ *
+ * Pass `reports` (from `createReports`) to give the worker the `report_bug` tool: the runner attaches the last
+ * actions, the errors it saw and a screenshot, and tells the worker what became of its earlier reports.
+ * `hooks.bugEvidence(persona)` may add `{ errors, screenshot, role }` from the adapter's own records.
  */
-export function runPersona({ persona, home, wave, hooks, session, provider, strong, redact: sanitize, daemon, idPatterns, budgetCalls, maxUsd, waveMaxUsd, maxTokens, }: {
+export function runPersona({ persona, home, wave, hooks, session, provider, strong, redact: sanitize, daemon, idPatterns, budgetCalls, maxUsd, waveMaxUsd, maxTokens, reports, }: {
     persona: any;
     home: any;
     wave: any;
@@ -17,6 +21,7 @@ export function runPersona({ persona, home, wave, hooks, session, provider, stro
     maxUsd?: number;
     waveMaxUsd?: any;
     maxTokens?: number;
+    reports?: any;
 }): Promise<{
     persona: any;
     mode: any;

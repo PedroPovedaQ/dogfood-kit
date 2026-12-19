@@ -9,6 +9,7 @@
 // folder, answer keys, other workers' shots, env files), sign in as someone else, evaluate JS in the page, reach
 // any other origin (the board, the daemon, the internet), open popups, or POST through the API.
 import { uiPermittedFinding } from './evidence.mjs';
+import { looksSecret } from './live.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -222,8 +223,50 @@ export function makeOps({
   onLog = () => {},
   onPrint = () => {},
   record = () => {},
+  live = null,
 }) {
   if (!NAME_RE.test(worker)) throw new Error('bad worker name');
+  // Tell live viewers where the pointer goes and what is typed. Costs nothing when nobody is watching, never
+  // fails an action, and a field whose kind cannot be read is treated as secret.
+  const POINT_CLICK = new Set(['click', 'dblclick', 'check', 'uncheck', 'setChecked', 'selectOption', 'press']);
+  const POINT_MOVE = new Set(['hover', 'focus', 'fill', 'type', 'pressSequentially', 'clear', 'setInputFiles']);
+  const TYPED = new Set(['fill', 'type', 'pressSequentially', 'press', 'selectOption']);
+  const fieldOf = async (target) => {
+    const names = ['type', 'autocomplete', 'name', 'id', 'placeholder', 'aria-label'];
+    const values = await Promise.all(names.map((n) => target.getAttribute(n, { timeout: 400 })));
+    return Object.fromEntries(names.map((n, i) => [n === 'aria-label' ? 'label' : n, values[i]]));
+  };
+  const typedText = (act, value) =>
+    act === 'press' ? `[${value}]` : Array.isArray(value) ? value.join(', ') : typeof value === 'object' ? '' : value;
+  async function announce(page, target, act, a, label) {
+    if (!live?.watching || !(POINT_CLICK.has(act) || POINT_MOVE.has(act))) return;
+    try {
+      const box = await target.first().boundingBox({ timeout: 600 });
+      const view = page.viewportSize() || {};
+      if (box)
+        live.pointer({
+          x: box.x + box.width / 2,
+          y: box.y + box.height / 2,
+          kind: POINT_CLICK.has(act) ? 'click' : 'move',
+          label,
+          w: view.width,
+          h: view.height,
+        });
+      if (!TYPED.has(act)) return;
+      let secret = act !== 'press';
+      let field = label;
+      try {
+        const known = await fieldOf(target.first());
+        field = known.label || known.placeholder || label;
+        secret = act !== 'press' && looksSecret({ ...known, label: `${known.label || ''} ${label}` });
+      } catch {
+        /* unknown field: typed text stays masked */
+      }
+      live.key({ field, text: typedText(act, a[0]), secret });
+    } catch {
+      /* watching is best effort */
+    }
+  }
   const shotsDir = path.join(home, 'shots', worker);
   const exportsDir = path.join(home, 'exports', worker);
   const uploadsDir = path.join(home, 'uploads', worker);
@@ -329,6 +372,7 @@ export function makeOps({
       for (const [k, v] of handles) if (v === page) return { ok: true, h: k, url: page.url(), value: k };
       handles.set(h, page);
       onTouch(page);
+      await live?.attach?.(page)?.catch?.(() => {});
       return { ok: true, h, url: page.url(), value: h };
     },
     async page({ h, act, args = [] }) {
@@ -381,6 +425,19 @@ export function makeOps({
       }
       if (act.startsWith('keyboard.')) {
         const k = act.split('.')[1];
+        if (live?.watching && ['press', 'type', 'insertText'].includes(k)) {
+          // Typed without a locator: the focused element decides whether it may be shown.
+          let secret = k !== 'press';
+          let field = 'keyboard';
+          try {
+            const focused = await fieldOf(page.locator(':focus').first());
+            field = focused.label || focused.placeholder || focused.name || field;
+            secret = k !== 'press' && looksSecret(focused);
+          } catch {
+            /* unknown field: stays masked */
+          }
+          live.key({ field, text: typedText(k, args[0]), secret });
+        }
         await (k === 'press'
           ? watchRefusals(page, `key ${args[0]}`, () => page.keyboard.press(String(args[0])))
           : page.keyboard[k](String(args[0] ?? '')));
@@ -429,6 +486,7 @@ export function makeOps({
         )
       )
         throw new Error('that attribute is not available');
+      await announce(page, l, act, a, labelOf(chain));
       const value = CLICKS.has(act)
         ? await watchRefusals(page, labelOf(chain), () => l[act](...a))
         : await l[act](...a);

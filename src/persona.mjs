@@ -5,6 +5,7 @@ import { complete, Stop, meter, waveSpent, Advisor, adviceTrigger } from './pers
 import { Ledger, compactMessages, estimateTokens, shouldCompact, fingerprint } from './persona-context.mjs';
 import { EMPLOYEE_CALLS } from './employee.mjs';
 import { NAME_RE, existingSafeFile } from './worker-browser.mjs';
+import { REPORT_BUG_TOOL } from './reports.mjs';
 
 const TOOLS = [
   {
@@ -41,9 +42,30 @@ const CONSEQUENTIAL =
   /\b(save|submit|send|post|book|invoice|pay|approve|override|apply|reject|confirm|delete|cancel)\b/i;
 const ACTION = /\b(click|fill|press|check|select|save|submit|send|book|upload|set)/i;
 
+const ERROR_LINE = /^ERROR|\bHTTP [45]\d\d\b|\b(40[0-9]|422|429|50[0-9])\b.*\b(error|refus|forbidden|denied|failed)|console (error|warning)/i;
+const MAX_REPORTS = 12;
+
+/** The newest screenshot in a worker's own folder, as `<worker>/<file>`. */
+function latestShot(dir, persona) {
+  try {
+    const newest = fs
+      .readdirSync(dir)
+      .filter((f) => existingSafeFile(dir, f) && f.endsWith('.png'))
+      .map((f) => ({ f, m: fs.statSync(path.join(dir, f)).mtimeMs }))
+      .sort((a, b) => b.m - a.m)[0];
+    return newest ? `${persona}/${newest.f}` : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Run one tool-using employee. The host supplies a confined /work transport,
  * never a function that evaluates worker input in the coordinator process.
+ *
+ * Pass `reports` (from `createReports`) to give the worker the `report_bug` tool: the runner attaches the last
+ * actions, the errors it saw and a screenshot, and tells the worker what became of its earlier reports.
+ * `hooks.bugEvidence(persona)` may add `{ errors, screenshot, role }` from the adapter's own records.
  */
 export async function runPersona({
   persona,
@@ -60,6 +82,7 @@ export async function runPersona({
   maxUsd = 3,
   waveMaxUsd = null,
   maxTokens = 4096,
+  reports = null,
 }) {
   if (!NAME_RE.test(persona)) throw Error('invalid persona');
   if (
@@ -124,7 +147,17 @@ export async function runPersona({
     wave: wave,
   });
 
-  const tools = [...TOOLS, ...hooks.extraTools];
+  const tools = [...TOOLS, ...(hooks.extraTools || []), ...(reports ? [hooks.reportTool || REPORT_BUG_TOOL] : [])];
+  const recent = []; // the last actions and the errors they met, attached to bug reports
+  const sawErrors = [];
+  let filed = 0;
+  const reportStatus = (options) => {
+    try {
+      return reports ? reports.statusFor(persona, options).text : '';
+    } catch {
+      return '';
+    }
+  };
   const ledger = new Ledger(3500, idPatterns);
   const ctx = { calls: 0, turn: 0, ledger, signals: {}, overSaid: false };
   const budget = {
@@ -136,7 +169,10 @@ export async function runPersona({
   const advisor = new Advisor(strong);
   let messages = [
     { role: 'system', content: hooks.systemPrompt() },
-    { role: 'user', content: hooks.firstMessage(ctx) },
+    {
+      role: 'user',
+      content: [hooks.firstMessage(ctx), redact(reportStatus({ mark: true }))].filter(Boolean).join('\n\n'),
+    },
   ];
   let lastCompact = 0;
   let final = '';
@@ -182,6 +218,12 @@ export async function runPersona({
       meta.turns = turn;
       const plan = hooks.beforeTurn(turn, ctx) || { tools: true, push: [] };
       messages.push(...plan.push);
+      // What became of this worker's bug reports since it was last told (a triage made during the shift).
+      const news = turn > 1 ? reportStatus({ unseenOnly: true, mark: true }) : '';
+      if (news) {
+        ev({ type: 'text', text: `(runner) ${redact(news)}` });
+        messages.push({ role: 'user', content: `[runner] ${redact(news)}` });
+      }
       if (shouldCompact({ turn, lastCompactTurn: lastCompact, tokens: estimateTokens(messages) })) {
         const before = estimateTokens(messages);
         messages = compactMessages(messages, ledger);
@@ -278,9 +320,18 @@ export async function runPersona({
           save();
           result =
             typeof args.code === 'string' && args.code
-              ? await daemon(persona, args.code).catch((e) => `ERROR: daemon: ${e.message}`)
+              ? await daemon(persona, args.code, { why: redact(args.why || '').slice(0, 200) }).catch(
+                  (e) => `ERROR: daemon: ${e.message}`
+                )
               : 'ERROR: no code';
           result = redact(result);
+          recent.push(`${String(args.why || 'browser').slice(0, 120)} -> ${result.split('\n')[0].slice(0, 160)}`);
+          if (recent.length > 8) recent.shift();
+          for (const line of result.split('\n'))
+            if (ERROR_LINE.test(line)) {
+              sawErrors.push(line.trim().slice(0, 300));
+              if (sawErrors.length > 8) sawErrors.shift();
+            }
           const intent = String(args.why || '')
             .toLowerCase()
             .replace(/\W+/g, ' ')
@@ -327,6 +378,31 @@ export async function runPersona({
             code: redact(JSON.stringify(args)).slice(0, 1500),
           });
           result = hooks.onShift(args, ctx);
+        } else if (call.function.name === 'report_bug' && reports) {
+          ev({
+            type: 'tool',
+            tool: 'report_bug',
+            why: `report a bug: ${redact(args.title || '').slice(0, 120)}`,
+            code: redact(JSON.stringify(args)).slice(0, 1500),
+          });
+          if (++filed > MAX_REPORTS) result = 'Not filed: you have reported enough this shift. Put the rest in your report.';
+          else
+            try {
+              const extra = (await hooks.bugEvidence?.(persona)) || {};
+              const shots = path.join(home, 'shots', persona);
+              const named = String(args.screenshot || '').replace(/\.png$/, '');
+              const shot = named && existingSafeFile(shots, `${named}.png`) ? `${persona}/${named}.png` : null;
+              const out = reports.report(persona, args, {
+                role: extra.role || hooks.role,
+                actions: recent,
+                errors: [...sawErrors, ...(extra.errors || [])],
+                screenshot: shot || extra.screenshot || latestShot(shots, persona),
+              });
+              ev({ type: 'bug_report', id: out.id, duplicate: out.duplicate, title: redact(args.title || '').slice(0, 160) });
+              result = JSON.stringify({ id: out.id, message: out.message });
+            } catch (e) {
+              result = `Not filed: ${redact(e.message).slice(0, 200)}`;
+            }
         } else result = `Unknown tool ${call.function.name}`;
         ev({ type: 'result', text: redact(result).slice(0, 3000) });
         messages.push({ role: 'tool', tool_call_id: call.id, content: redact(result) });

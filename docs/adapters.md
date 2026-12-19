@@ -106,6 +106,23 @@ On the trusted side:
 
 `test/employee.test.mjs` is a complete, runnable example with a local gateway stub.
 
+## Bug reports
+
+```js
+const reports = createReports({
+  file: join(run.dir, 'private', 'bug-reports.jsonl'),
+  startAt: 171, // continue an existing findings list
+  onFinding: run.finding, // every new report also becomes a finding candidate
+  fields: (input, { worker }) => ({ module: input.module, tenant: 'local1' }), // project-specific fields
+});
+await runPersona({ ...options, reports }); // tool loop: adds the report_bug tool
+await shift({ ...options, reports }); // JSON menu: adds {"action":"report_bug", ...}
+```
+
+A worker sends a title, the page, steps, expected, actual, the exact error text, a severity guess and a screenshot name. The runner attaches the rest: the worker's last actions, the errors it saw and its latest screenshot. `hooks.bugEvidence(worker)` can add `{ errors, screenshot, role }` from your own records, and `reportBugTool({ module: { type: 'string' } })` extends the tool's schema for your `fields` hook (pass it as `hooks.reportTool`).
+
+A report that resembles one still open is merged into it, and the worker is told: "Looks like F171, added your evidence." Triage with `reports.triage(id, { status, ref, note })`, or on the board. Statuses are `open`, `confirmed`, `not_a_bug`, `env`, `tooling` and `fixed`. The reporter reads the outcome at the start of its next shift, or on its next turn if it is working.
+
 ## Verifying a wave
 
 ```js

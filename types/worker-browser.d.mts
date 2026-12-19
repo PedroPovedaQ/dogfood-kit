@@ -12,7 +12,7 @@ export function buildLocator(page: any, chain: any): any;
  * or the name you give your second app; `pageFor(opts)` returns that identity's signed-in page; `api(method, path)`
  * is your restricted GET helper, already bound to the identity.
  */
-export function makeOps({ worker, identity, pageFor, api, snap, text, home, WEB, ALT, nowOffsetMs, onTouch, onStatus, onLog, onPrint, record, }: {
+export function makeOps({ worker, identity, pageFor, api, snap, text, home, WEB, ALT, nowOffsetMs, onTouch, onStatus, onLog, onPrint, record, live, }: {
     worker: any;
     identity: any;
     pageFor: any;
@@ -28,6 +28,7 @@ export function makeOps({ worker, identity, pageFor, api, snap, text, home, WEB,
     onLog?: () => void;
     onPrint?: () => void;
     record?: () => void;
+    live?: any;
 }): {
     open({ email, opts: o }: {
         email: any;

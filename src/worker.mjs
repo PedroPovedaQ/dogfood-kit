@@ -9,6 +9,9 @@ const rules = [
   'Never retry an uncertain write. Escalate ambiguous authority by stopping.',
 ];
 
+const REPORT_RULE =
+  'Found a bug in the app? Answer {"action":"report_bug","title":"...","actual":"...","expected":"...","error":"exact text"} once. You get an id back; "reports" lists what became of your earlier ones.';
+
 /**
  * @typedef {object} Job
  * @property {string} identity
@@ -35,6 +38,7 @@ const rules = [
  * @property {number} [maxSteps]
  * @property {number} [durationMs]
  * @property {number} [maxAdvice]
+ * @property {ReturnType<typeof import('./reports.mjs').createReports> | null} [reports] Enables `{"action":"report_bug", ...}`.
  */
 
 /**
@@ -54,6 +58,7 @@ export async function shift({
   maxSteps = 160,
   durationMs = 3600000,
   maxAdvice = 3,
+  reports = null,
 }) {
   const { identity, role, goals, kpis } = job;
   const signal = AbortSignal.timeout(durationMs);
@@ -72,8 +77,16 @@ export async function shift({
     run.event('start', { identity });
     const book = run.notebook([tenant, arm, role, identity]);
     const pending = new Set(book.read());
-    const system = JSON.stringify({ rules, menu: actions.menu, role, goals, kpis });
+    const system = JSON.stringify({
+      rules: reports ? [...rules, REPORT_RULE] : rules,
+      menu: actions.menu,
+      role,
+      goals,
+      kpis,
+    });
     const opening = { identity, tasks: job.tasks, metrics: render(tiles), recheck: [...pending], maxSteps };
+    // What became of this worker's earlier bug reports, so it can recheck fixes and not report them again.
+    if (reports) opening.reports = reports.statusFor(identity, { mark: true }).lines;
     for (let i = 0; i < maxSteps; i++) {
       if (signal.aborted) {
         reason = 'deadline';
@@ -106,6 +119,26 @@ export async function shift({
       if (decision?.action === 'done' && Object.keys(decision).length === 1) {
         reason = 'done';
         break;
+      }
+      if (reports && decision?.action === 'report_bug') {
+        // Evidence comes from the runner's own record of the last steps, not from the model.
+        let observation;
+        try {
+          const last5 = steps.slice(-5);
+          const out = reports.report(identity, decision, {
+            role,
+            actions: last5.map(
+              (s) => `${s.decision.action} -> ${s.observation.error || s.observation.kind || 'read'}`
+            ),
+            errors: last5.map((s) => s.observation.error).filter(Boolean),
+          });
+          observation = { report: out.id, message: out.message };
+        } catch {
+          observation = { error: 'report needs a title and what actually happened' };
+        }
+        run.event('step', { identity, action: 'report_bug', kind: 'report', record: observation.report });
+        steps.push({ decision: { action: 'report_bug', title: String(decision.title || '').slice(0, 160) }, observation });
+        continue;
       }
       const control = actions.menu.find((c) => c.name === decision?.action);
       if (!control) decision = { action: null };

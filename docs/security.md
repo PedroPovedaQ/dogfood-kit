@@ -32,7 +32,8 @@ dogfood-kit lets language models press buttons in a real application. This page 
 - `conversation()` redacts its API keys from everything sent to and received from a model, and provider errors never propagate HTTP bodies or headers. The tool loop takes a `redact` function from you for the same purpose.
 - Run folders are mode 0700 with 0600 files, are created outside every git checkout, and `run.secret()` never overwrites.
 - Notebooks accept record handles a worker actually saw. Notes containing contact details, account numbers, external links, instructions or references to answer keys are refused.
-- The board binds to `127.0.0.1`, checks the `Host` and `Origin` headers, is read-only by default and serves scalars only.
+- The board binds to `127.0.0.1`, checks the `Host` and `Origin` headers and serves whitelisted fields only. It is read-only unless you pass a bug-report store; then the one write is a report's verdict, which needs a custom header a cross-site form cannot send.
+- Live view is one-way. The hub sends frames, pointer positions, typed text and captions to viewers over server-sent events; there is no route from a viewer to a page. Text typed into a password or other secret-looking field is replaced by dots before it leaves the trusted side, a field whose kind cannot be read is treated as secret, and your `redact` function is applied to every label, caption and typed text. Frames are pictures of the page: if your app displays a secret, a viewer of the board sees it too.
 
 **Budgets**
 

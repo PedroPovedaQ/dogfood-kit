@@ -4,7 +4,10 @@ import {
   board,
   budget,
   conversation,
+  createReports,
   createRun,
+  liveHub,
+  timeline,
   matched,
   panel,
   scorecard,
@@ -46,6 +49,15 @@ const finding: Finding = validateFinding({
   evidence: ['refund button'],
 });
 
+const hub = liveHub({ fps: 4 });
+const watching: number = hub.watching;
+const lines: string[] = timeline([{ at: new Date(), actor: 'Dana', verb: 'invoiced' }], { period: 'day' }).summary;
+const bugs = createReports({ file: '/tmp/bugs.jsonl' });
+const filed: { id: string; duplicate: boolean } = bugs.report('dana', { title: 't', actual: 'a' });
+// @ts-expect-error not a verdict
+bugs.triage(filed.id, { status: 'wontfix' });
+board(() => ({}), { live: hub, reports: bugs });
+
 const arms: { seed: number; arm: 'A' | 'B' }[] = matched([1, 2]);
 const passAll: number = panel([[true, false]], 2).passAll;
 const started: number = survival([{ reached: 1, reason: 'budget' }], ['claimed']).started;
@@ -53,4 +65,4 @@ const started: number = survival([{ reached: 1, reason: 'budget' }], ['claimed']
 const outcome = withWorld({ start() {}, stop() {}, audit: () => true }, 1, async () => 'ok');
 outcome.then(({ result, audit }) => [result.toUpperCase(), audit === true]);
 
-export { dir, calls, answer, tiles, finding, arms, passAll, started, board, shift, notebook, routing, allowedUrl, startStub };
+export { watching, lines, dir, calls, answer, tiles, finding, arms, passAll, started, board, shift, notebook, routing, allowedUrl, startStub };

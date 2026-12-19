@@ -18,7 +18,11 @@ First public release.
 - Scorecard contract with explicit unknowns (`scorecard`, `render`).
 - World hooks with hidden answer keys (`withWorld`) and independent wave verification (`verifyWave`, `verifyHandoffs`).
 - Evaluation helpers: matched seeds and A/B arms, pass^k and checkpoint survival (`matched`, `panel`, `survival`).
-- Loopback live board (`board`, `serveBoard`).
+- Loopback live board (`board`, `serveBoard`) with a browser kit for custom boards (`BOARD_KIT`, `boardKitTags`).
+- A worker list that keeps its order and sorts on request, with the choice remembered.
+- Live view of every worker: CDP screencast, pointer and click overlays, masked typing and step captions (`liveHub`, `relayLive`).
+- "What happened" as a timeline with counters, filters and at most three summary bullets (`timeline`, `summaryBullets`).
+- Bug reports from workers with runner-attached evidence, dedupe, triage and status back to the reporter (`createReports`, `REPORT_BUG_TOOL`), and a findings table with triage on the board.
 - A scripted gateway stub for tests and dry runs (`startStub`).
 - `dogfood-kit init` to scaffold a config and a Claude Code skill.
 - TypeScript declarations generated from JSDoc.

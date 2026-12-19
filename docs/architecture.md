@@ -31,7 +31,10 @@ Your project owns everything that has business meaning: local provisioning, sign
 | `verification` | `verifyWave`, `verifyHandoffs`, `classify` | Private, independent checks of what a wave really changed |
 | `world` | `withWorld` | Start a seeded simulator, run work, always stop it, then audit |
 | `evaluation` | `matched`, `panel`, `survival` | Paired trials, pass^k and checkpoint survival |
-| `board` | `board`, `serveBoard` | The loopback live board |
+| `board` | `board`, `serveBoard`, `BOARD_KIT` | The loopback live board, and its browser kit for custom boards |
+| `live` | `liveHub`, `relayLive` | Screencast worker pages, with pointer, typing and caption events, to viewers |
+| `timeline` | `timeline`, `summaryBullets` | Group business events into the "what happened" timeline |
+| `reports` | `createReports`, `REPORT_BUG_TOOL` | Worker bug reports: evidence, dedupe, triage and status back to the reporter |
 | `notebook` | `notebook.*` | A worker's private, validated reminders between shifts |
 | `context` | `context.*`, `stablePrefix`, `snapDiff` | Stable prompt prefix, deterministic compaction, accessibility diffs |
 | `routing` | `routing.*` | Provider routes, usage normalization, the spend ledger, the advice policy |

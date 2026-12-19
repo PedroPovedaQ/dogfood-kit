@@ -21,7 +21,10 @@
  * @template A
  * @typedef {import('./world.mjs').World<A>} World
  */
-export { board, serveBoard } from './board.mjs';
+export { board, serveBoard, BOARD_KIT, boardKitTags, cleanWorkers, cleanFindings } from './board.mjs';
+export { liveHub, relayLive, looksSecret, maskTyped } from './live.mjs';
+export { timeline, summaryBullets, cleanTimeline } from './timeline.mjs';
+export { createReports, reportBugTool, similarity, REPORT_BUG_TOOL, REPORT_STATUSES } from './reports.mjs';
 export { browserActions } from './browser.mjs';
 export { matched, panel, survival } from './evaluation.mjs';
 export { validateFinding, render, scorecard } from './evidence.mjs';

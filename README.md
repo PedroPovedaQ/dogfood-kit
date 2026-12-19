@@ -44,7 +44,11 @@ Unit tests check functions. End-to-end tests check the paths you thought of. Nei
 - ✅ **Provider layer**: OpenAI-compatible transport for OpenCode Go and Vercel AI Gateway, plus OpenAI and native Anthropic
 - ✅ **Cheap-first routing**: escalation to a stronger model, hard budgets per worker and per wave, a cache-friendly stable prompt prefix and observation masking
 - ✅ **Evaluation helpers**: matched seeds, A/B arms, pass^k and checkpoint survival
-- ✅ **Live board**: a loopback-only page showing who is doing what
+- ✅ **Live board**: watch every worker's page as it works, with a moving pointer, click ripples and masked typing
+- ✅ **Stable, sortable worker list**: rows stay put; sort by name, role, status, calls, cost, last activity or findings
+- ✅ **A readable "what happened"**: an hourly timeline with headline counters, filters and at most three summary bullets
+- ✅ **`report_bug` for workers**: evidence attached by the runner, look-alikes merged, and the verdict sent back to the reporter
+- ✅ **Findings table with triage**: reporter, status and evidence on the board; confirm, dismiss or mark fixed in one place
 - ✅ **Private run folders**: mode 0700, outside every git checkout, secrets never overwritten
 - ✅ **Claude Code skill template**: let Claude coordinate the whole run
 - ✅ **Types included**, zero runtime dependencies, and a Chromium smoke example that needs no model key
@@ -174,6 +178,29 @@ try {
 }
 ```
 
+## The live board
+
+<p align="center">
+  <img src="assets/board.gif" alt="The live board: three workers' pages streaming side by side with pointers and typing overlays, above a sortable worker list" width="900">
+</p>
+
+```sh
+node examples/board-demo.mjs   # three scripted workers, no model key; open the printed address
+```
+
+```js
+const hub = liveHub(); // screencasts each worker's page while somebody is watching
+const reports = createReports({ file: join(run.dir, 'private', 'bug-reports.jsonl') });
+const server = await board(() => ({ ...run.snapshot(''), timeline: timeline(events) }), { live: hub, reports });
+```
+
+- **Live** shows a grid of every worker and a focus view for one, with the current step's "why" as the caption. Typed text is shown next to its field; passwords and other secrets are dots.
+- **Workers** is a table that never jumps: rows keep the order they arrived in, values update in place, and you choose the sort. Your choice is remembered.
+- **What happened** is a timeline grouped by hour or day: time, who, a verb, the record as a link and the number that matters.
+- **Findings** lists every bug report with its reporter, status and evidence. Set a verdict there and the worker who reported it is told on its next turn: "F171 you reported: fixed in #294, recheck it."
+
+The board is loopback-only and read-only for viewers: they watch, they never drive. [The board guide](docs/board.md) has the details.
+
 ## Concepts
 
 | Concept | What it is |
@@ -185,6 +212,7 @@ try {
 | **Scorecard** | The KPIs a worker is judged by, read from your database. An unknown value needs a reason; rates need a denominator. |
 | **Finding** | An evidenced problem: what happened, the quoted evidence, a MAST category, a cause (product, worker, fixture or environment) and a replay state. |
 | **`ui_permitted`** | A finding type for "the UI let me try and the server said no". Recorded automatically on a matching 4xx. |
+| **Bug report** | What a worker files with `report_bug`. It becomes a finding candidate, gets an id, and its triage status flows back to the worker. |
 | **World** | Your simulator. `start(seed)` delivers inbound work, `stop()` always runs, `audit()` compares reality with the hidden answer key. |
 | **Notebook** | A worker's private reminders between shifts: record handles it actually saw, never model prose, secrets or instructions. |
 | **Evaluation** | `matched` pairs seeds across A/B arms, `panel` reports pass^k, `survival` counts who reached each checkpoint and why the rest stopped. |
@@ -226,7 +254,7 @@ Workers are untrusted. Your app's pages are untrusted input to them. The kit is 
 - **No secrets to workers.** API keys are redacted from messages in both directions. Run folders are private (0700) and must live outside any git checkout. Answer keys stay in the coordinator's closures.
 - **One identity each.** A worker acts as itself. The session is re-checked before every action and a mismatch ends it.
 - **Uncertain writes stop the shift.** A worker never retries a write that may have gone through.
-- **The board is loopback, read-only and scalars only.**
+- **The board is loopback-only, and viewers only watch.** Live frames flow one way; nothing on the board can reach a worker's page. The one thing a coordinator can change there is a bug report's verdict.
 
 Point the kit at a disposable local environment, never at production or a shared database. See [security](docs/security.md) for the full threat model and its limits, and [SECURITY.md](SECURITY.md) to report a vulnerability.
 
@@ -265,7 +293,7 @@ It drives a browser and reads numbers you provide, so it does not care what the 
 - A `dogfood-kit run` command that runs a wave straight from `dogfood.config.mjs`
 - More example apps and adapters
 - Cross-process budget reservations
-- A richer board: scorecards, findings and spend over time
+- Scorecards and spend over time on the board
 - Publishing on npm
 
 Ideas and adapters are welcome: open an issue.
