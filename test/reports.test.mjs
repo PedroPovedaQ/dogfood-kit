@@ -225,3 +225,18 @@ test('the JSON worker can report a bug and starts its next shift with the verdic
   await shift({ ...options, reports: null, actions: actions(), chat: script([]) });
   assert.doesNotMatch(prompts[0].system, /report_bug/);
 });
+
+test('triage can correct a title; the reporter’s own words are kept beside it', (t) => {
+  const run = fresh(t);
+  const reports = createReports({ file: join(run.dir, 'private', 'bug-reports.jsonl') });
+  const { id } = reports.report('dana', { title: 'Review dialog is a dead end and Save as draft returns 409', actual: 'Unrecognized document', page: '/mail?thread=185' });
+  reports.triage(id, { status: 'confirmed', title: 'Review dialog for a tender PDF is a dead end: every field empty' });
+  const r = reports.get(id);
+  assert.equal(r.title, 'Review dialog for a tender PDF is a dead end: every field empty');
+  assert.equal(r.reported_title, 'Review dialog is a dead end and Save as draft returns 409');
+  assert.match(JSON.stringify(reports.statusFor('dana')), /you reported \(Review dialog for a tender PDF is a dead end: every field empty\): confirmed/);
+  // A later verdict without a title keeps the corrected one.
+  reports.triage(id, { status: 'fixed', ref: 'build 14' });
+  assert.equal(reports.get(id).title, 'Review dialog for a tender PDF is a dead end: every field empty');
+  assert.equal(reports.get(id).reported_title, 'Review dialog is a dead end and Save as draft returns 409');
+});

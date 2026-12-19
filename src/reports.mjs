@@ -31,6 +31,7 @@ import path from 'node:path';
  * @typedef {object} BugReport
  * @property {string} id
  * @property {string} title
+ * @property {string} [reported_title] The reporter's own title, once triage corrected it.
  * @property {string} page
  * @property {string} severity
  * @property {ReportStatus} status
@@ -254,6 +255,8 @@ export function createReports({
         r.evidence.push(row.evidence);
       } else if (row.op === 'triage' && r) {
         Object.assign(r, { status: row.status, ref: row.ref || '', note: row.note || '', updated: row.at });
+        // A corrected title replaces the reporter's; their own words are kept beside it.
+        if (row.title) Object.assign(r, { reported_title: r.reported_title || r.title, title: row.title });
       } else if (row.op === 'seen') {
         seen.set(row.worker, { ...(seen.get(row.worker) || {}), ...row.ids });
       }
@@ -388,14 +391,17 @@ export function createReports({
     /**
      * The coordinator's verdict on a report.
      * @param {string} id
-     * @param {{ status: ReportStatus, ref?: string, note?: string, by?: string }} verdict
+     * @param {{ status: ReportStatus, ref?: string, note?: string, by?: string, title?: string }} verdict
+     *   `title`: what the report turned out to be, when the reporter's own title claims something that did not
+     *   happen. It replaces the title everywhere (the board, the worker's "your reports" list); the reporter's words
+     *   stay in `reported_title`.
      * @returns {BugReport}
      */
-    triage(id, { status, ref = '', note = '', by = 'coordinator' }) {
+    triage(id, { status, ref = '', note = '', by = 'coordinator', title = '' }) {
       if (!REPORT_STATUSES.includes(status)) throw Error('invalid status');
       return locked(() => {
         if (!load().reports.has(id)) throw Error('no such report');
-        append({ op: 'triage', id, status, ref: safe(ref, 120), note: safe(note, 400), by: safe(by, 60), at: now().toISOString() });
+        append({ op: 'triage', id, status, ref: safe(ref, 120), note: safe(note, 400), by: safe(by, 60), ...(safe(title, 200) ? { title: safe(title, 200) } : {}), at: now().toISOString() });
         return load().reports.get(id);
       });
     },

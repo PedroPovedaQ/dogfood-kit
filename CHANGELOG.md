@@ -10,6 +10,10 @@ All notable changes to this project are documented here. The format follows [Kee
 - Reminders ("you stopped without a report") count stops in a row: a turn with a tool call clears them. Before, the third pause anywhere in a shift ended it.
 - An empty answer after the reminders stops as `empty_reply`. `turns` now only means the turn limit.
 
+### Added
+
+- `reports.triage(id, { title })`: the coordinator can correct a report's title when the reporter's claims something that did not happen. The corrected title is shown on the board and in the worker's "your reports" list; the reporter's words stay in `reported_title`.
+
 ### Changed
 
 - `runPersona`'s default `maxTokens` is 8192 (was 4096): reasoning counts against it.

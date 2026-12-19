@@ -106,14 +106,18 @@ export function createReports({ file, prefix, startAt, threshold, lastActions, f
     /**
      * The coordinator's verdict on a report.
      * @param {string} id
-     * @param {{ status: ReportStatus, ref?: string, note?: string, by?: string }} verdict
+     * @param {{ status: ReportStatus, ref?: string, note?: string, by?: string, title?: string }} verdict
+     *   `title`: what the report turned out to be, when the reporter's own title claims something that did not
+     *   happen. It replaces the title everywhere (the board, the worker's "your reports" list); the reporter's words
+     *   stay in `reported_title`.
      * @returns {BugReport}
      */
-    triage(id: string, { status, ref, note, by }: {
+    triage(id: string, { status, ref, note, by, title }: {
         status: ReportStatus;
         ref?: string;
         note?: string;
         by?: string;
+        title?: string;
     }): BugReport;
     /** Every report, oldest first. */
     list(): BugReport[];
@@ -157,6 +161,7 @@ export function createReports({ file, prefix, startAt, threshold, lastActions, f
  * @typedef {object} BugReport
  * @property {string} id
  * @property {string} title
+ * @property {string} [reported_title] The reporter's own title, once triage corrected it.
  * @property {string} page
  * @property {string} severity
  * @property {ReportStatus} status
@@ -276,6 +281,10 @@ export type ReportEvidence = {
 export type BugReport = {
     id: string;
     title: string;
+    /**
+     * The reporter's own title, once triage corrected it.
+     */
+    reported_title?: string;
     page: string;
     severity: string;
     status: ReportStatus;
