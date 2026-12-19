@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.4] - 2026-12-19
+
+### Added
+
+- A file a worker downloaded can be uploaded again: `uploads()` lists the worker's own downloads next to the documents it was given, under the name the app suggested, and `setInputFiles('<name>')` sends it under that name (the newest when a name repeats). Still a plain name inside the worker's own two folders: never a path, another worker's file or raw mail. The download's info has `upload_as`.
+- Notebook notes carry the image (app version) they were written on. On a new image, practices from another or an unknown image are dropped, and an open item or last-shift summary that speaks of a missing control, a bug or a workaround is marked "re-check: the app changed"; the notebook opens with one line saying the app was updated. `notebook.quirkNote`.
+- `imageChanges(role, { image })` adapter hook: what this version of the app fixed or added, shown once in the opening message.
+- `waitBeforeIdleEnd({ persona, role, waits })` adapter hook, may be async: before a second idle check ends the shift, the adapter may wait for something the worker is owed (a reply to their own question) and say what arrived. At most three waits a shift.
+
+### Changed
+
+- The worker's browser guide says to find table rows by role, not by `<tr>` (a locator that finds nothing only times out and reads like a broken button), and that a download can be uploaded.
+- Bug-report look-alikes match on page and symptom, not on shared words. Two reports join only when they are about the same page (the same route, or a screen inside it) and describe the same symptom; the words of the page itself are left out of the comparison, and without a shared page the word score stays under 0.4. The same exact error text still joins reports across pages.
+
 ## [0.1.3] - 2026-12-19
 
 ### Fixed

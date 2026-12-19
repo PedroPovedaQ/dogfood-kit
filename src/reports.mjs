@@ -113,22 +113,35 @@ const normError = (e) =>
     .replace(/\s+/g, ' ')
     .trim();
 
+/** Two pages are the same place when their routes match or one is a screen inside the other (/orders and /orders/:id/edit). */
+const samePlace = (a, b) => {
+  const ra = route(a);
+  const rb = route(b);
+  if (!ra || !rb) return false;
+  return ra === rb || ra.startsWith(rb + '/') || rb.startsWith(ra + '/');
+};
 /**
- * How alike two reports are, from 0 to 1: shared words in title, actual and error, a bonus for the same page,
- * and near certainty for the same exact error text.
+ * How alike two reports are, from 0 to 1. Two reports are the same bug when they are about the same page AND
+ * describe the same symptom: shared words alone never join them (a "review dialog will not open" report is not
+ * a "review notification has a typo" report). So the words of the page itself are left out of the comparison,
+ * and without a shared page the word score stays under 0.4. The same exact error text is near certainty on the
+ * same page and still strong elsewhere.
  * @param {Partial<BugReportInput>} a
  * @param {Partial<BugReportInput>} b
  * @returns {number}
  */
 export function similarity(a, b) {
-  const ta = tokens(`${a.title} ${a.actual} ${a.error}`);
-  const tb = tokens(`${b.title} ${b.actual} ${b.error}`);
+  const place = tokens(`${route(a.page)} ${route(b.page)}`.replace(/[/:_-]+/g, ' '));
+  const symptom = (r) => new Set([...tokens(`${r.title} ${r.actual} ${r.error}`)].filter((t) => !place.has(t)));
+  const ta = symptom(a);
+  const tb = symptom(b);
   let shared = 0;
   for (const t of ta) if (tb.has(t)) shared++;
   const union = ta.size + tb.size - shared;
   let score = union ? shared / union : 0;
-  const samePage = route(a.page) && route(a.page) === route(b.page);
+  const samePage = samePlace(a.page, b.page);
   if (samePage) score += 0.15;
+  else score = Math.min(score, 0.39);
   const ea = normError(a.error);
   if (ea.length >= 8 && ea === normError(b.error)) score = Math.max(score, samePage ? 0.95 : 0.8);
   return Math.min(1, Math.round(score * 100) / 100);
@@ -145,7 +158,7 @@ const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
  * @param {string} options.file The ledger file. Keep it in the private run folder.
  * @param {string} [options.prefix] Id prefix (default `F`, so ids read F1, F2, ...).
  * @param {number} [options.startAt] First number, to continue an existing findings list.
- * @param {number} [options.threshold] Similarity at which a report joins an open one (default 0.55).
+ * @param {number} [options.threshold] Similarity at which a report joins an open one (default 0.55): the same page and the same symptom, or the same exact error text.
  * @param {number} [options.lastActions] How many recent actions to keep as evidence (default 5).
  * @param {(input: any, context: { worker: string, evidence: ReportEvidence }) => Record<string, any> | void} [options.fields]
  *   Adapter hook: return project-specific fields to store with the report (scalars only).

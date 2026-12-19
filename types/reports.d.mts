@@ -50,8 +50,11 @@ export function reportBugTool(extraProperties?: Record<string, object>): {
     };
 };
 /**
- * How alike two reports are, from 0 to 1: shared words in title, actual and error, a bonus for the same page,
- * and near certainty for the same exact error text.
+ * How alike two reports are, from 0 to 1. Two reports are the same bug when they are about the same page AND
+ * describe the same symptom: shared words alone never join them (a "review dialog will not open" report is not
+ * a "review notification has a typo" report). So the words of the page itself are left out of the comparison,
+ * and without a shared page the word score stays under 0.4. The same exact error text is near certainty on the
+ * same page and still strong elsewhere.
  * @param {Partial<BugReportInput>} a
  * @param {Partial<BugReportInput>} b
  * @returns {number}
@@ -65,7 +68,7 @@ export function similarity(a: Partial<BugReportInput>, b: Partial<BugReportInput
  * @param {string} options.file The ledger file. Keep it in the private run folder.
  * @param {string} [options.prefix] Id prefix (default `F`, so ids read F1, F2, ...).
  * @param {number} [options.startAt] First number, to continue an existing findings list.
- * @param {number} [options.threshold] Similarity at which a report joins an open one (default 0.55).
+ * @param {number} [options.threshold] Similarity at which a report joins an open one (default 0.55): the same page and the same symptom, or the same exact error text.
  * @param {number} [options.lastActions] How many recent actions to keep as evidence (default 5).
  * @param {(input: any, context: { worker: string, evidence: ReportEvidence }) => Record<string, any> | void} [options.fields]
  *   Adapter hook: return project-specific fields to store with the report (scalars only).

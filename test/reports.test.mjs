@@ -101,6 +101,14 @@ test('a report gets an id, a look-alike joins it, and triage comes back to every
 test('similarity looks at words, the page and the exact error', () => {
   assert.ok(similarity(refund, { ...refund, title: 'Refund fails 403' }) >= 0.8);
   assert.ok(similarity(refund, { title: 'Logo is blurry', actual: 'The header image is pixelated', page: '/' }) < 0.2);
+  // Page + symptom, never shared words alone: a dialog that will not open is not a typo in a notification title.
+  const typo = { title: 'DOCUMENT_NEEDS_REVIEW title says "1 document need review"', actual: 'The notification title reads 1 document need review', page: '/notifications' };
+  const dialog = { title: 'Document Imports "Review" button on a needs-review row does not open the review dialog', actual: 'The document needs review but the Review click never opens the review dialog', page: '/accounting/document-imports' };
+  assert.ok(similarity(typo, dialog) < 0.4);
+  assert.ok(similarity(dialog, { ...dialog, page: '/accounting/document-imports/152', title: 'Review dialog does not open from a needs-review row' }) >= 0.55, 'a screen inside the same page');
+  assert.ok(similarity({ ...dialog, page: '/trucks/8' }, dialog) < 0.4, 'the same words on another page');
+  assert.ok(similarity({ ...dialog, page: '' }, dialog) < 0.4, 'a report without a page is not joined on words');
+  assert.equal(similarity({ ...typo, error: 'HTTP 403 REFUND_NOT_ALLOWED' }, { ...dialog, error: 'HTTP 403 REFUND_NOT_ALLOWED' }), 0.8, 'the same exact error still joins');
   assert.equal(reportBugTool({ order: { type: 'string' } }).function.parameters.properties.order.type, 'string');
 });
 

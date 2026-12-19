@@ -9,6 +9,9 @@
 // "presumed truths", or instructions (from mail or anywhere). Max 8 KiB and ~1,200 prompt tokens. Resolved items
 // expire after one shift, quirks when the image changes, unverified notes after three waves; old tips go before open
 // work; overflow must be handed off in the app instead. A role change or tenant restore starts a new notebook.
+// Every note carries the image (app version) it was written on. On a new image, practices from another or an unknown
+// image are dropped, and an open item or summary that speaks of a missing control, a bug or a workaround is flagged
+// "re-check: the app changed": a quirk must never outlive its fix.
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -153,6 +156,7 @@ export function propose(nb, p, { observed = new Set(), today, image } = {}) {
       due: p.due ? String(p.due).slice(0, 20) : null,
       owner: p.owner ? String(p.owner).slice(0, 40) : null,
       verified: today || null,
+      image: image || null,
       wave: out.wave,
       state: p.state === 'resolved' ? 'resolved' : 'open',
     };
@@ -176,6 +180,7 @@ export function propose(nb, p, { observed = new Set(), today, image } = {}) {
     while (out.practices.length > LIMITS.practices) out.practices.shift(); // old tips go first
   } else if (kind === 'summary') {
     out.summary = text.slice(0, LIMITS.summary);
+    out.summary_image = image || null;
   } else
     return { ok: false, reason: 'unknown kind (open_item, teammate, practice, summary, environment)', nb };
   if (!fits(out)) {
@@ -185,14 +190,23 @@ export function propose(nb, p, { observed = new Set(), today, image } = {}) {
   }
   return trimmed ? { ok: true, nb: out, trimmed: true, text } : { ok: true, nb: out };
 }
+/** Words of a note about how the app behaved (a missing control, a bug, a workaround) rather than about the work. */
+const QUIRK =
+  /\b(no|not|never|missing|without|lacks?|absent|can(?:not|['’]t)|won['’]t|doesn['’]t|does not|did not|didn['’]t|unable|broken|fails?|failed|bug|workaround|instead|only (?:via|through|by)|F\d{2,5})\b/i;
+export const quirkNote = (text) => QUIRK.test(String(text || ''));
+const RECHECK = ' — re-check: the app changed since this note (a missing control or a workaround may be fixed)';
 export const promptText = (nb) => {
   const lines = [];
-  if (nb.summary) lines.push(`Last shift: ${nb.summary}`);
+  if (nb.changed_from !== undefined && nb.changed_from !== null)
+    lines.push(
+      'The app was updated since your last shift. A note below about a missing control, a bug or a workaround may no longer be true: look at the screen before you rely on it or repeat it to anyone.'
+    );
+  if (nb.summary) lines.push(`Last shift: ${nb.summary}${nb.summary_recheck ? RECHECK : ''}`);
   for (const o of nb.open.filter((x) => x.state === 'open'))
     lines.push(
       `Open: ${o.record}: ${o.text}${o.owner ? ` (owner ${o.owner})` : ''}${o.due ? ` due ${o.due}` : ''}${
         o.verified ? `, last verified ${o.verified}` : ''
-      } — look once to see where it stands`
+      } — look once to see where it stands${o.recheck ? RECHECK : ''}`
     );
   for (const t of nb.teammates) lines.push(`Teammate: ${t.name}, ${t.role}`);
   for (const p of nb.practices) lines.push(`Learned${p.learned ? ` ${p.learned}` : ''}: ${p.text}`);
@@ -215,7 +229,22 @@ export function startShift(nb, { image, wave } = {}) {
   if (environmentNote(out.summary)) out.summary = null;
   out.practices = out.practices.filter((x) => !environmentNote(x.text));
   out.open = out.open.filter((x) => x.state !== 'resolved' && !environmentNote(x.text));
-  if (image) out.practices = out.practices.filter((p) => !p.image || p.image === image);
+  if (image) {
+    // A practice is a UI quirk or tip: it holds for the image it was learned on. One from another image, or with no
+    // image on it (an older runner that did not know the version), goes: the worker learns it again if it is still true.
+    const before = out.practices.length;
+    out.practices = out.practices.filter((p) => p.image === image);
+    const changed = !!out.image && out.image !== image;
+    const stale = (noteImage) => (noteImage ? noteImage !== image : changed || !out.image);
+    for (const o of out.open) {
+      if (stale(o.image) && quirkNote(o.text)) o.recheck = true;
+      else delete o.recheck;
+    }
+    out.summary_recheck = !!out.summary && stale(out.summary_image) && quirkNote(out.summary);
+    if (changed || before !== out.practices.length || out.open.some((o) => o.recheck) || out.summary_recheck)
+      out.changed_from = out.image || 'an earlier version';
+    else delete out.changed_from;
+  }
   if (typeof wave === 'number') {
     out.practices = out.practices.filter((p) => typeof p.wave !== 'number' || wave - p.wave < 3);
     out.open = out.open.filter((o) => typeof o.wave !== 'number' || wave - o.wave < 3);

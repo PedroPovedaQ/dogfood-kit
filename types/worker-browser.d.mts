@@ -105,9 +105,14 @@ export function makeOps({ worker, identity, pageFor, api, snap, text, home, WEB,
     }>;
     uploads(): Promise<{
         ok: boolean;
-        value: string[];
+        value: any[];
     }>;
     sync(op: any, payload: any): void;
+    uploadable: (name: any) => string | {
+        name: any;
+        mimeType: any;
+        buffer: NonSharedBuffer;
+    };
     shotsDir: string;
     exportsDir: string;
     uploadsDir: string;
@@ -130,7 +135,7 @@ export function identityFor(worker: any, home: any): {
     tz: any;
     role: any;
 };
-export const BROWSER_READS: "Search beyond a clipped snapshot with print(await snap(page, 'main', 1500, { find: 'distinctive words' })). Results are matching accessibility lines, not proof of persistence. Never repeat an uncertain write. Use locators, never evaluate/evaluateAll or DOM callbacks. For a list use await rows.allTextContents(), allInnerTexts() or count(). For one match use first() or nth(i), then textContent(), innerText(), ariaSnapshot(), boundingBox(), isVisible(), isHidden(), isEnabled(), isDisabled(), isChecked() or isEditable(). Use inputValue() only on input, textarea or select. Read labels and cells with innerText(). getAttribute(name) allows aria-*, role, title, href, disabled, value, placeholder, data-testid, data-id, name and type. Example: print(await page.locator('tbody tr').allInnerTexts()).";
+export const BROWSER_READS: "Search beyond a clipped snapshot with print(await snap(page, 'main', 1500, { find: 'distinctive words' })). Results are matching accessibility lines, not proof of persistence. Never repeat an uncertain write. Use locators, never evaluate/evaluateAll or DOM callbacks. Find a table's rows by role (getByRole('row'), or locator('[role=row]') inside the grid), never by tag: many apps draw tables without <tr> or <td>, and a locator that finds nothing only times out. A file you downloaded is listed by uploads() and can be uploaded by that name. For a list use await rows.allTextContents(), allInnerTexts() or count(). For one match use first() or nth(i), then textContent(), innerText(), ariaSnapshot(), boundingBox(), isVisible(), isHidden(), isEnabled(), isDisabled(), isChecked() or isEditable(). Use inputValue() only on input, textarea or select. Read labels and cells with innerText(). getAttribute(name) allows aria-*, role, title, href, disabled, value, placeholder, data-testid, data-id, name and type. Example: print(await page.locator('tbody tr').allInnerTexts()).";
 export const NAME_RE: RegExp;
 export const FILE_RE: RegExp;
 /** API paths a worker never reads, even as itself: raw message sources. */

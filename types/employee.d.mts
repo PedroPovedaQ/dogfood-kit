@@ -159,6 +159,7 @@ export function createEmployeeHooks({ persona, home, tenant, wave, arm, image, r
         progress: any[];
         choices: number;
         idle: number;
+        idleWaits: number;
         lastIdleTurn: number;
         ended: any;
         notes: {

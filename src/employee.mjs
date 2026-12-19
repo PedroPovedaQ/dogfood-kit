@@ -103,6 +103,7 @@ export function createEmployeeHooks({
     progress: [],
     choices: 0,
     idle: 0,
+    idleWaits: 0,
     lastIdleTurn: -9,
     ended: null,
     notes: { accepted: 0, refused: [] },
@@ -184,6 +185,13 @@ export function createEmployeeHooks({
       const digest = adapter.standupDigest?.(role);
       // Optional: one or two places nobody has used, so exploring happens by itself and never as a checklist.
       const unexplored = adapter.coverageHint?.(role);
+      // Optional: what this version of the app fixed or added, so nobody repeats last version's workaround.
+      let changes = '';
+      try {
+        changes = String(adapter.imageChanges?.(role, { image }) || '').trim().slice(0, 1500);
+      } catch {
+        changes = '';
+      }
       st.lastScore = JSON.stringify(s.company || {});
       return `${summary(ctx)}
 Your shift: ${Math.round(
@@ -207,6 +215,12 @@ Scorecard for your standup (numbers only; ${
 ${JSON.stringify(s.available ? { company: s.company, yours: s.mine } : {}, null, 0)}
 
 ${
+  changes
+    ? 'New in this version of the app (it replaces any older note or habit that says otherwise; look for yourself):\n' +
+      changes +
+      '\n\n'
+    : ''
+}${
   digest
     ? 'Queue at standup (recheck availability and ownership in the app before acting):\n' + digest + '\n'
     : ''
@@ -384,8 +398,25 @@ ${
               !st.progress.some((x) => x.record === c && x.state === 'done')
           );
           if (st.idle >= 2 && !openOwned.length && !a.due) {
-            st.ended = 'two idle checks, nothing open, nothing due';
-            return `${summary(ctx)}\nUnderstood: write your report next.`;
+            const end = () => {
+              st.ended = 'two idle checks, nothing open, nothing due';
+              return `${summary(ctx)}\nUnderstood: write your report next.`;
+            };
+            // Before the shift ends for lack of work, the adapter may wait for something the worker is owed (a reply
+            // to their own open question): it polls for a few minutes and returns what arrived, or nothing. At most
+            // three such waits a shift, never inside the closing minutes.
+            if (typeof adapter.waitBeforeIdleEnd !== 'function' || st.idleWaits >= 3 || left() <= closeAt) return end();
+            st.idleWaits++;
+            return Promise.resolve()
+              .then(() => adapter.waitBeforeIdleEnd({ persona, role, waits: st.idleWaits }))
+              .then(
+                (news) => {
+                  if (typeof news !== 'string' || !news.trim()) return end();
+                  st.idle = 0;
+                  return `${summary(ctx)}\nWhile you waited: ${news.trim().slice(0, 600)}`;
+                },
+                () => end() // a wait that fails must never keep anyone at work
+              );
           }
           if (st.idle >= 2 && openOwned.length)
             return `${summary(ctx)}\nYou still own ${openOwned.join(
@@ -415,7 +446,10 @@ ${
           !notebook.environmentNote(outcome) &&
           !notebook.rejectReason(s.slice(0, notebook.LIMITS.text))
         )
+        {
           nb.summary = s.slice(0, notebook.LIMITS.text);
+          nb.summary_image = image || null;
+        }
       }
       // Claimed records not handed off or done stay as open items (only ids the worker saw).
       const done = () => {

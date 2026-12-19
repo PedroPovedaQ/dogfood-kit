@@ -5,7 +5,7 @@
 // What a worker can do: open its own signed-in page (the web app, or a second companion app such as a mobile PWA
 // when its roster entry says so), move around the app's own origin, use locators (getByRole...), read accessibility snapshots, take screenshots into
 // its own folder, read the JSON API with GET as itself, list and upload the documents the coordinator put in its
-// upload folder, save downloads into its own exports folder. What it can't: read or write any other file (run
+// upload folder and the files it downloaded itself, save downloads into its own exports folder. What it can't: read or write any other file (run
 // folder, answer keys, other workers' shots, env files), sign in as someone else, evaluate JS in the page, reach
 // any other origin (the board, the daemon, the internet), open popups, or POST through the API.
 import { uiPermittedFinding } from './evidence.mjs';
@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SANDBOX = path.join(HERE, 'worker-sandbox.mjs');
-export const BROWSER_READS = `Search beyond a clipped snapshot with print(await snap(page, 'main', 1500, { find: 'distinctive words' })). Results are matching accessibility lines, not proof of persistence. Never repeat an uncertain write. Use locators, never evaluate/evaluateAll or DOM callbacks. For a list use await rows.allTextContents(), allInnerTexts() or count(). For one match use first() or nth(i), then textContent(), innerText(), ariaSnapshot(), boundingBox(), isVisible(), isHidden(), isEnabled(), isDisabled(), isChecked() or isEditable(). Use inputValue() only on input, textarea or select. Read labels and cells with innerText(). getAttribute(name) allows aria-*, role, title, href, disabled, value, placeholder, data-testid, data-id, name and type. Example: print(await page.locator('tbody tr').allInnerTexts()).`;
+export const BROWSER_READS = `Search beyond a clipped snapshot with print(await snap(page, 'main', 1500, { find: 'distinctive words' })). Results are matching accessibility lines, not proof of persistence. Never repeat an uncertain write. Use locators, never evaluate/evaluateAll or DOM callbacks. Find a table's rows by role (getByRole('row'), or locator('[role=row]') inside the grid), never by tag: many apps draw tables without <tr> or <td>, and a locator that finds nothing only times out. A file you downloaded is listed by uploads() and can be uploaded by that name. For a list use await rows.allTextContents(), allInnerTexts() or count(). For one match use first() or nth(i), then textContent(), innerText(), ariaSnapshot(), boundingBox(), isVisible(), isHidden(), isEnabled(), isDisabled(), isChecked() or isEditable(). Use inputValue() only on input, textarea or select. Read labels and cells with innerText(). getAttribute(name) allows aria-*, role, title, href, disabled, value, placeholder, data-testid, data-id, name and type. Example: print(await page.locator('tbody tr').allInnerTexts()).`;
 export const NAME_RE = /^[a-z0-9][\w-]{0,40}$/i;
 export const FILE_RE = /^[\w][\w.-]{0,100}$/;
 /** API paths a worker never reads, even as itself: raw message sources. */
@@ -42,6 +42,18 @@ export function safeFileIn(dir, name) {
   if (path.dirname(p) !== root) return null;
   return p;
 }
+const MIME = {
+  pdf: 'application/pdf',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  csv: 'text/csv',
+  txt: 'text/plain',
+  json: 'application/json',
+  zip: 'application/zip',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+};
+const mimeOf = (name) => MIME[String(name).split('.').pop().toLowerCase()] || 'application/octet-stream';
 export function existingSafeFile(dir, name) {
   const p = safeFileIn(dir, name);
   if (!p) return null;
@@ -289,6 +301,33 @@ export function makeOps({
   const shotsDir = path.join(home, 'shots', worker);
   const exportsDir = path.join(home, 'exports', worker);
   const uploadsDir = path.join(home, 'uploads', worker);
+  const listSafe = (dir) => {
+    try {
+      return fs.readdirSync(dir).filter((f) => existingSafeFile(dir, f));
+    } catch {
+      return [];
+    }
+  };
+  /** A saved download is `<ms>-<name>`: the name the app suggested, which is what a person would upload. */
+  const downloadName = (f) => f.replace(/^\d{10,}-/, '');
+  /**
+   * What `setInputFiles` may send: a document the coordinator gave this worker, or a file this worker downloaded
+   * itself (the download-then-upload path a person would use). A download goes up under its own name, never the
+   * daemon's time-stamped one. Still a plain name inside the worker's own two folders, never a path.
+   */
+  const uploadable = (name) => {
+    const given = existingSafeFile(uploadsDir, name);
+    if (given) return given;
+    const saved = listSafe(exportsDir)
+      .filter((f) => f === name || downloadName(f) === name)
+      .sort()
+      .pop();
+    const file = saved && existingSafeFile(exportsDir, saved);
+    if (!file) return null;
+    const size = fs.statSync(file).size;
+    if (size > 25 * 1024 * 1024) throw new Error('upload: that download is too large to send back (25 MB)');
+    return { name: downloadName(saved), mimeType: mimeOf(saved), buffer: fs.readFileSync(file) };
+  };
   const handles = new Map(); // h -> page
   // How many of a page's issues the worker has been told. Kept on the page itself, not in this object: a runner
   // that builds the operations anew for every call (one per request) would otherwise replay every old error with
@@ -456,6 +495,7 @@ export function makeOps({
         return answer(h, {
           suggested,
           file: path.basename(file),
+          upload_as: suggested, // the name uploads() lists it under
           size: buf.length,
           pdf: buf.subarray(0, 4).toString('latin1') === '%PDF',
           head,
@@ -511,12 +551,15 @@ export function makeOps({
       let a = args.map((x) => reOf(x));
       if (act === 'setInputFiles') {
         const names = (Array.isArray(a[0]) ? a[0] : [a[0]]).map((x) => String(x));
-        const files = names.map((n) => existingSafeFile(uploadsDir, path.basename(n) === n ? n : '\0'));
+        const files = names.map((n) => uploadable(path.basename(n) === n ? n : '\0'));
         if (files.some((f) => !f))
           throw new Error(
-            'upload: use a document name from uploads() (your own upload folder); paths are not available'
+            'upload: use a document name from uploads() (the documents you were given and the files you downloaded); paths are not available'
           );
-        a = [files];
+        // Playwright takes paths or payloads, never both in one call.
+        const asPayload = (f) =>
+          typeof f === 'string' ? { name: path.basename(f), mimeType: mimeOf(f), buffer: fs.readFileSync(f) } : f;
+        a = [files.some((f) => typeof f !== 'string') ? files.map(asPayload) : files];
       }
       if (
         act === 'getAttribute' &&
@@ -576,23 +619,17 @@ export function makeOps({
       };
     },
     async uploads() {
-      try {
-        return {
-          ok: true,
-          value: fs
-            .readdirSync(uploadsDir)
-            .filter((f) => existingSafeFile(uploadsDir, f))
-            .sort(),
-        };
-      } catch {
-        return { ok: true, value: [] };
-      }
+      const given = listSafe(uploadsDir);
+      // A download is listed under the name the app gave it; the newest wins when a name repeats.
+      const own = [...new Set(listSafe(exportsDir).map(downloadName))].filter((n) => !given.includes(n));
+      return { ok: true, value: [...given, ...own].sort() };
     },
     sync(op, payload) {
       if (op === 'print') onPrint(String(payload));
       else if (op === 'status') onStatus(String(payload).slice(0, 300));
       else if (op === 'log') onLog(String(payload).slice(0, 500));
     },
+    uploadable,
     shotsDir,
     exportsDir,
     uploadsDir,

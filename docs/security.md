@@ -24,7 +24,7 @@ dogfood-kit lets language models press buttons in a real application. This page 
 
 - Scripts run in a separate Node process started with an empty environment, the permission model (`--permission`, read access to the sandbox file only, no writes, no child processes, no workers) and `--disallow-code-generation-from-strings`.
 - Inside, the script runs in a `vm` context whose only exit is a strings-only bridge. Every value that crosses is JSON; no host object is ever handed over.
-- Every operation is carried out by the trusted side for that worker's own identity: its own page, its own screenshot, upload and export folders, GET-only API reads on the app's own origins. File names are plain names, never paths, and symlinks are refused.
+- Every operation is carried out by the trusted side for that worker's own identity: its own page, its own screenshot, upload and export folders (a worker may upload a document it was given or a file it downloaded itself), GET-only API reads on the app's own origins. File names are plain names, never paths, and symlinks are refused.
 - Raw message sources and grader artifacts are denied by path even to the worker that owns the session.
 
 **Secrets and records**

@@ -79,4 +79,5 @@ export function empty(meta?: {}): {
     practices: any[];
     summary: any;
 };
+export function quirkNote(text: any): boolean;
 export function promptText(nb: any): string;

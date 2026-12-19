@@ -102,7 +102,7 @@ const BOOT = String.raw`(function (bridge, setResolver, initJson, main) {
   const offset = init.offset || 0;
   const lib = Object.freeze({ now: () => new D_(D_.now() + offset), WEB: init.WEB, ALT: init.ALT });
   const nope = (what) => new Proxy({}, { get() { throw new E_(what + ' is not available to workers'); } });
-  const fs = nope('fs (files: shot() for screenshots, the download helper for exports, uploads() for documents)');
+  const fs = nope('fs (files: shot() for screenshots, the download helper for exports, uploads() for documents: the ones you were given and the ones you downloaded)');
   const done = (o) => { bridge('__done', stringify(o), 0); };
   let r;
   try {
