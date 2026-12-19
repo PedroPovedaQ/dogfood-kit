@@ -1,0 +1,48 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please remove API keys, credentials and private data from anything you paste.
+        Security problems go through the private form in SECURITY.md, not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected and what you got.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: The smallest script or config that shows it. The smoke example is a good base.
+      render: js
+  - type: input
+    id: version
+    attributes:
+      label: dogfood-kit version
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Node, Playwright and OS
+      placeholder: Node 24.11, Playwright 1.64, macOS 15
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Browser workers (action menu)
+        - Confined scripting workers
+        - Employee mode / shifts / notebooks
+        - Providers, budgets and cost
+        - Findings, scorecard, verification
+        - Evaluation helpers
+        - Board
+        - CLI / templates / docs
+        - Other

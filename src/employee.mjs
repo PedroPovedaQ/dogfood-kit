@@ -1,0 +1,364 @@
+import { stablePrefix } from './persona-context.mjs';
+import { BROWSER_READS } from './worker-browser.mjs';
+import * as notebook from './notebook.mjs';
+export const EMPLOYEE_CALLS = 220;
+export const REPORT_RESERVE_CALLS = 10;
+export const CLOSE_MINUTES = 5;
+const ACTIONS = ['choose', 'claim', 'progress', 'escalate', 'handoff', 'note', 'idle', 'advice'];
+
+export const SHIFT_TOOL = {
+  type: 'function',
+  function: {
+    name: 'shift',
+    description:
+      'Record your shift state (no effect on the app): choose (up to 3 candidates and your pick), claim (a record you took), progress (done / waiting / blocked / failed with the fact you saw), escalate, handoff, note (use kind environment for setup, login or harness problems, expires this shift), idle (nothing useful to do), advice (ask a senior colleague when stuck). Returns the time and budget left.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ACTIONS },
+        candidates: {
+          type: 'array',
+          maxItems: 3,
+          items: {
+            type: 'object',
+            properties: {
+              what: { type: 'string' },
+              evidence: { type: 'string' },
+              deadline: { type: 'string' },
+              owner: { type: 'string' },
+              metric: { type: 'string' },
+              next: { type: 'string' },
+            },
+          },
+        },
+        pick: { type: 'integer' },
+        record: { type: 'string', description: 'The exact in-app record, e.g. "thread 34".' },
+        state: { type: 'string', enum: ['done', 'waiting', 'blocked', 'failed', 'open', 'resolved'] },
+        fact: { type: 'string', description: 'The exact text or number you saw in the app' },
+        confidence: {
+          type: 'number',
+          description: '0..1: how sure you are that the fact is right and saved',
+        },
+        consequential: {
+          type: 'boolean',
+          description: 'true for money, fraud, safety or customer-promise decisions',
+        },
+        to: { type: 'string' },
+        why: { type: 'string' },
+        owner: { type: 'string' },
+        blocker: { type: 'string' },
+        next: { type: 'string' },
+        due: { type: 'string' },
+        acknowledged: { type: 'boolean' },
+        kind: { type: 'string', enum: ['open_item', 'teammate', 'practice', 'summary', 'environment'] },
+        text: { type: 'string' },
+        name: { type: 'string' },
+        role: { type: 'string' },
+      },
+      required: ['action'],
+    },
+  },
+};
+
+/** standup() returns only this employee's authorized metrics. Clocks are injectable for replay. */
+export function createEmployeeHooks({
+  persona,
+  home,
+  tenant,
+  wave,
+  arm,
+  image,
+  role,
+  minutes = 60,
+  seconds = 0,
+  budgetCalls = EMPLOYEE_CALLS,
+  adapter = {},
+  toolsText,
+  clock = Date.now,
+  businessNow = () => new Date(),
+  formatTime = (date) => date.toISOString(),
+  pack: p,
+  company,
+  standup,
+  introduction,
+}) {
+  const nbFile = notebook.notebookPath(home, tenant, persona);
+  let nb = notebook.startShift(notebook.load(nbFile, { role: role, arm, tenant }), {
+    image,
+    wave: Number(String(wave).match(/(\d+)$/)?.[1]) || undefined,
+  });
+  const start = clock();
+  const lengthMs = seconds > 0 ? seconds * 1000 : minutes * 60e3;
+  const st = {
+    phase: 'open',
+    active: null,
+    waiting: [],
+    claims: [],
+    handoffs: [],
+    escalations: [],
+    progress: [],
+    choices: 0,
+    idle: 0,
+    lastIdleTurn: -9,
+    ended: null,
+    notes: { accepted: 0, refused: [] },
+    lastUpdateTurn: 0,
+    lastScore: null,
+  };
+  const left = () => Math.max(0, lengthMs - (clock() - start));
+  const closeAt = Math.min(CLOSE_MINUTES * 60e3, lengthMs / 6);
+  const summary = (ctx) =>
+    `[runner] ${formatTime(businessNow())} · ${Math.round(left() / 60e3)} min left · ${Math.max(
+      0,
+      budgetCalls - ctx.calls
+    )} calls left · phase ${st.phase}` +
+    (st.active ? ` · active: ${st.active}` : '') +
+    (st.waiting.length ? ` · waiting: ${st.waiting.join(', ')}` : '');
+
+  return {
+    mode: 'employee',
+    checkHandoff: adapter.checkHandoff,
+    role: role,
+    extraTools: [SHIFT_TOOL],
+    systemPrompt() {
+      return stablePrefix([
+        { title: 'You', body: introduction },
+        { title: 'Tools', body: toolsText },
+        { title: 'Browser reads', body: BROWSER_READS },
+        { title: 'Read API', body: adapter.readApiHints },
+        { title: 'Company policy', body: p.policy },
+        { title: 'Your job', body: p.pack },
+        { title: 'How a shift works', body: p.shift },
+        { title: 'Handoffs', body: p.handoff },
+        { title: 'The company', body: company },
+      ]);
+    },
+    firstMessage(ctx) {
+      const s = standup();
+      const digest = adapter.standupDigest?.(role);
+      st.lastScore = JSON.stringify(s.company || {});
+      return `${summary(ctx)}
+Your shift: ${Math.round(
+        lengthMs / 60e3
+      )} minutes from now (hard stop at the end), about ${budgetCalls} tool calls; the last ${CLOSE_MINUTES} minutes or ${REPORT_RESERVE_CALLS} calls are for handoffs and your report.
+
+Your notebook (your own notes from earlier shifts; recheck before trusting):
+${notebook.promptText(nb) || '(empty: first shift)'}
+
+Scorecard for your standup (numbers only; ${
+        s.available
+          ? s.stale
+            ? 'STALE, treat as unknown'
+            : `company day ${s.company_day}`
+          : `not available: ${s.reason}`
+      }):
+${JSON.stringify(s.available ? { company: s.company, yours: s.mine } : {}, null, 0)}
+
+${
+  digest
+    ? 'Queue at standup (recheck availability and ownership in the app before acting):\n' + digest + '\n'
+    : ''
+}Start with Open.`;
+    },
+    /** Before each model call: phases, time updates, the hard stop. Returns { tools: bool, push: [messages], stop: bool }. */
+    beforeTurn(turn, ctx) {
+      const out = { tools: true, push: [] };
+      const ms = left();
+      const callsLeft = budgetCalls - ctx.calls;
+      if (st.ended || ms <= 0 || callsLeft <= 0) {
+        if (st.phase !== 'report') {
+          st.phase = 'report';
+          out.push.push({
+            role: 'user',
+            content: `${summary(ctx)}\n${
+              st.ended ? `Your shift ends early (${st.ended}).` : 'Hard stop: your shift is over.'
+            } No more tools. Write your report now, with its sections.`,
+          });
+        }
+        out.tools = false;
+        return out;
+      }
+      if (st.phase !== 'close' && (ms <= closeAt || callsLeft <= REPORT_RESERVE_CALLS)) {
+        st.phase = 'close';
+        out.push.push({
+          role: 'user',
+          content: `${summary(
+            ctx
+          )}\nClose now: finish at a safe point, leave a handoff comment on each open record you own (shift "handoff"), propose notebook notes, then write your report. No new work.`,
+        });
+        return out;
+      }
+      if (st.phase === 'open' && (clock() - start > Math.min(5 * 60e3, lengthMs / 12) || st.choices))
+        st.phase = 'work';
+      if (turn - st.lastUpdateTurn >= 6) {
+        st.lastUpdateTurn = turn;
+        const s = standup();
+        const score = JSON.stringify(s.company || {});
+        const changed = s.available && score !== st.lastScore;
+        st.lastScore = score;
+        out.push.push({
+          role: 'user',
+          content:
+            summary(ctx) +
+            (changed ? `\nScorecard now: ${JSON.stringify({ company: s.company, yours: s.mine })}` : ''),
+        });
+      }
+      return out;
+    },
+    /** The `shift` tool. Typed state only: nothing here touches the app. */
+    onShift(a, ctx) {
+      const action = a?.action;
+      if (!ACTIONS.includes(action)) return `Unknown action. Use one of ${ACTIONS.join(', ')}.`;
+      const rec = a.record ? String(a.record).slice(0, 80) : null;
+      if (action !== 'idle') st.idle = 0;
+      switch (action) {
+        case 'choose': {
+          const c = (a.candidates || []).slice(0, 3);
+          st.choices++;
+          const pick = c[Number(a.pick) || 0];
+          if (pick?.what) {
+            if (st.active && st.active !== pick.what) st.waiting = [st.active, ...st.waiting].slice(0, 2);
+            st.active = String(pick.what).slice(0, 100);
+          }
+          ctx.signals.confidence = typeof a.confidence === 'number' ? a.confidence : undefined;
+          break;
+        }
+        case 'claim':
+          if (rec) {
+            st.claims.push(rec);
+            ctx.ledger.pin(`CLAIMED ${rec}${a.fact ? `: ${a.fact}` : ''}`);
+            st.active = st.active || rec;
+          }
+          break;
+        case 'progress':
+          st.progress.push({ record: rec, state: a.state, fact: a.fact });
+          if (rec)
+            ctx.ledger.pin(
+              `${String(a.state || 'progress').toUpperCase()} ${rec}: ${String(a.fact || '').slice(0, 200)}`
+            );
+          if (a.state === 'done' && st.active && (!rec || st.active.includes(rec) || rec.includes(st.active)))
+            st.active = st.waiting.shift() || null;
+          ctx.signals.confidence = typeof a.confidence === 'number' ? a.confidence : undefined;
+          ctx.signals.consequential = !!a.consequential && a.state !== 'done';
+          if (a.state === 'failed') ctx.signals.failedSameIntent = (ctx.signals.failedSameIntent || 0) + 1;
+          break;
+        case 'escalate':
+          st.escalations.push({ record: rec, to: a.to, why: a.why });
+          if (rec) ctx.ledger.pin(`ESCALATED ${rec} to ${a.to || '?'}: ${String(a.why || '').slice(0, 160)}`);
+          break;
+        case 'handoff': {
+          const field = (v) => (typeof v === 'string' ? v.trim().slice(0, 500) || null : null);
+          const h = {
+            record: rec,
+            owner: field(a.owner),
+            last: field(a.fact),
+            blocker: field(a.blocker),
+            next: field(a.next),
+            due: field(a.due),
+            acknowledged: !!a.acknowledged,
+          };
+          st.handoffs.push(h);
+          if (rec)
+            ctx.ledger.pin(
+              `HANDOFF ${rec} -> ${h.owner || 'unassigned'} (${
+                h.acknowledged ? 'acknowledged' : 'not acknowledged'
+              }): next ${h.next || '?'}, due ${h.due || '?'}`
+            );
+          break;
+        }
+        case 'note': {
+          const r = notebook.propose(nb, a, {
+            observed: ctx.ledger.observedIds,
+            today: businessNow().toISOString().slice(0, 10),
+            image,
+          });
+          if (r.ok) {
+            nb = r.nb;
+            st.notes.accepted++;
+            return `${summary(ctx)}\n${r.transient ? 'Environment note expires at shift end.' : 'Noted.'}`;
+          }
+          st.notes.refused.push(r.reason);
+          return `${summary(ctx)}\nNot noted: ${r.reason}.`;
+        }
+        case 'idle': {
+          st.idle = turn(ctx) - st.lastIdleTurn <= 3 ? st.idle + 1 : 1;
+          st.lastIdleTurn = turn(ctx);
+          const openOwned = st.claims.filter(
+            (c) =>
+              !st.handoffs.some((h) => h.record === c) &&
+              !st.progress.some((x) => x.record === c && x.state === 'done')
+          );
+          if (st.idle >= 2 && !openOwned.length && !a.due) {
+            st.ended = 'two idle checks, nothing open, nothing due';
+            return `${summary(ctx)}\nUnderstood: write your report next.`;
+          }
+          if (st.idle >= 2 && openOwned.length)
+            return `${summary(ctx)}\nYou still own ${openOwned.join(
+              ', '
+            )}: hand them off (shift "handoff") before ending.`;
+          break;
+        }
+        case 'advice':
+          ctx.signals.askedAdvice = String(a.why || 'asked');
+          break;
+      }
+      return summary(ctx);
+    },
+    stateForReport() {
+      return st;
+    },
+    /** At the end: the notebook is written by the runner only, after the shift. */
+    finish({ report }) {
+      if (!nb.summary && report) {
+        const outcome = (report.match(/## Outcomes[^\n]*\n([\s\S]*?)(\n## |$)/) || [])[1];
+        const s = String(outcome || '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, notebook.LIMITS.summary);
+        if (
+          s &&
+          !notebook.environmentNote(outcome) &&
+          !notebook.rejectReason(s.slice(0, notebook.LIMITS.text))
+        )
+          nb.summary = s.slice(0, notebook.LIMITS.text);
+      }
+      // Claimed records not handed off or done stay as open items (only ids the worker saw).
+      notebook.save(nbFile, nb);
+      return { notebook: nbFile, notes: st.notes };
+    },
+    /** A report rendered from the runner's own records when the model can't write one (402, allowance, a crash). */
+    localReport(ledger, reason) {
+      return [
+        `(Report written by the runner from the shift record: ${reason}.)`,
+        '## Outcomes',
+        ...st.progress.filter((x) => x.state === 'done').map((x) => `- ${x.record}: ${x.fact || ''}`),
+        st.progress.some((x) => x.state === 'done') ? '' : '- none recorded',
+        '## Handoffs (reported)',
+        ...st.handoffs.map(
+          (h) =>
+            `- ${h.record} -> ${h.owner || 'unassigned'}: last ${h.last || '?'}; blocker ${
+              h.blocker || 'none'
+            }; next ${h.next || '?'}; due ${h.due || '?'}; ${
+              h.acknowledged ? 'acknowledged' : 'not acknowledged'
+            }`
+        ),
+        ...st.claims
+          .filter(
+            (c) =>
+              !st.handoffs.some((h) => h.record === c) &&
+              !st.progress.some((x) => x.record === c && x.state === 'done')
+          )
+          .map((c) => `- ${c}: claimed, NOT handed off (the shift stopped)`),
+        '## Problems',
+        `- the shift stopped: ${reason}`,
+        '## The app let me try',
+        '- see ui-permitted.jsonl for refusals the runner recorded',
+        '## Numbers',
+        ledger.text(),
+        '## Untouched',
+        st.active ? `- ${st.active} (active when the shift stopped)` : '- unknown',
+      ].join('\n');
+    },
+  };
+}
+const turn = (ctx) => ctx.turn || 0;

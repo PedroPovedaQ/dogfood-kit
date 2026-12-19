@@ -1,0 +1,101 @@
+{
+  "name": "dogfood-kit",
+  "version": "0.1.0",
+  "description": "Staff your real production build with cheap LLM employees who own business outcomes through the real UI, then judge them by the actual transactions.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Pedro Poveda",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PedroPovedaQ/dogfood-kit.git"
+  },
+  "bugs": {
+    "url": "https://github.com/PedroPovedaQ/dogfood-kit/issues"
+  },
+  "homepage": "https://github.com/PedroPovedaQ/dogfood-kit#readme",
+  "keywords": [
+    "testing",
+    "qa",
+    "e2e",
+    "dogfooding",
+    "llm",
+    "agents",
+    "ai-agents",
+    "playwright",
+    "simulation",
+    "evaluation",
+    "claude-code"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@10.34.9",
+  "bin": {
+    "dogfood-kit": "bin/dogfood-kit.mjs"
+  },
+  "main": "./src/index.mjs",
+  "types": "./types/index.d.mts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.mts",
+      "default": "./src/index.mjs"
+    },
+    "./notebook": {
+      "types": "./types/notebook.d.mts",
+      "default": "./src/notebook.mjs"
+    },
+    "./context": {
+      "types": "./types/persona-context.d.mts",
+      "default": "./src/persona-context.mjs"
+    },
+    "./routing": {
+      "types": "./types/persona-route.d.mts",
+      "default": "./src/persona-route.mjs"
+    },
+    "./worker-browser": {
+      "types": "./types/worker-browser.d.mts",
+      "default": "./src/worker-browser.mjs"
+    },
+    "./verification": {
+      "types": "./types/verification.d.mts",
+      "default": "./src/verification.mjs"
+    },
+    "./gateway-stub": {
+      "types": "./types/gateway-stub.d.mts",
+      "default": "./src/gateway-stub.mjs"
+    },
+    "./templates/*": "./templates/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "bin",
+    "src",
+    "types",
+    "templates",
+    "examples",
+    "docs",
+    "assets/logo.svg",
+    "assets/logo-dark.svg",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "test": "node --test",
+    "build:types": "node scripts/build-types.mjs",
+    "typecheck": "pnpm build:types && tsc -p typecheck/tsconfig.json",
+    "smoke": "node examples/smoke.mjs",
+    "check": "pnpm test && pnpm typecheck && pnpm smoke"
+  },
+  "peerDependencies": {
+    "playwright": "^1.56.0"
+  },
+  "peerDependenciesMeta": {
+    "playwright": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "playwright": "1.64.1",
+    "typescript": "^5.9.0"
+  }
+}

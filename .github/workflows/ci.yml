@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (Node 24)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Types are generated and up to date
+        run: |
+          pnpm build:types
+          git diff --exit-code -- types
+      - name: Typecheck a TypeScript consumer
+        run: pnpm exec tsc -p typecheck/tsconfig.json
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Unit tests
+        run: pnpm test
+      - name: Chromium smoke example
+        run: pnpm smoke
+      - name: Package contents
+        run: npm pack --dry-run

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 330 64" width="330" height="64" role="img" aria-labelledby="t">
+  <title id="t">dogfood-kit</title>
+  <g>
+    <path d="M19 15l9 9 19-20" fill="none" stroke="#16A34A" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M11 37h42l-5 17a6 6 0 0 1-5.8 4.3H21.8A6 6 0 0 1 16 54z" fill="#F59E0B"/>
+    <rect x="5" y="30" width="54" height="10" rx="5" fill="#D97706"/>
+    <circle cx="32" cy="49" r="3.2" fill="#FFFBEB"/>
+  </g>
+  <text x="76" y="44" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="36" font-weight="700" letter-spacing="-0.8" fill="#1C1917">dogfood<tspan font-weight="500" fill="#B45309">-kit</tspan></text>
+</svg>
