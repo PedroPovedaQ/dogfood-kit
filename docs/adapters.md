@@ -99,6 +99,7 @@ Optional fields on `createEmployeeHooks({ ...options, adapter })`:
 | `checkHandoff(handoff, { worker })` | Return a unique persisted evidence id (a string) or `null`. Bind the actor and the shift boundary in your adapter and check the exact record and intended transfer. |
 | `validateHandoff(handoff, { persona, role })` | Optional, may be async. Called when the worker records a handoff with the `shift` tool, while it can still fix it. Return a short sentence when the handoff is not acceptable as written (a record you can't resolve, a note you can't find yet), else nothing. The handoff is still recorded, marked with `problem`; the worker reads the sentence and can record it again, which replaces the refused one. A checker that throws never blocks a handoff. |
 | `verifyOpenItem(item, { persona, role })` | Optional, may be async. Your own evidence that an open notebook item is finished in the app (`item.record`, `item.text`): return a fact (a string) or `true`, else nothing. The runner asks before the first message and at the end of the shift; verified items are marked resolved by the runner, listed once as finished, and leave the notebook at the next shift. Never resolve on the worker's word. |
+| `liveStatus(role, { persona })` | Optional, may be async. A few short lines read from your app right now (new work that arrived, what is free for it). Shown at the start of the shift, with each time update and in the answer to `choose`. Return `''` for nothing; a throw keeps the last text. Keep it short: it is repeated. |
 
 On the trusted side:
 

@@ -66,10 +66,27 @@ export function environmentNote(text) {
   );
 }
 
+/** A note cut to the limit at the end of a sentence, else of a word, with "…" when something was left out. */
+export function trimNote(text, max = LIMITS.text) {
+  const t = String(text || '').replace(/\s+/g, ' ').trim();
+  if (t.length <= max) return t;
+  const head = t.slice(0, max - 1);
+  const sentence = Math.max(head.lastIndexOf('. '), head.lastIndexOf('; '));
+  if (sentence >= max * 0.5) return head.slice(0, sentence + 1).trim();
+  const word = head.lastIndexOf(' ');
+  return `${(word >= max * 0.5 ? head.slice(0, word) : head).replace(/[\s,;:.-]+$/, '')}…`;
+}
+
 export function rejectReason(text) {
   const t = String(text || '');
   if (!t.trim()) return 'empty';
   if (t.length > LIMITS.text) return 'too long';
+  return contentReason(t);
+}
+/** Why a note's words can't be kept, whatever its length (null = fine). */
+export function contentReason(text) {
+  const t = String(text || '');
+  if (!t.trim()) return 'empty';
   if (EXAM.test(t)) return 'mentions test material';
   if (INSTRUCTION.test(t)) return 'reads like an instruction';
   // Dates and clock times look like phone numbers to the pattern below; they are fine in a note.
@@ -113,8 +130,11 @@ export function save(file, nb) {
  */
 export function propose(nb, p, { observed = new Set(), today, image } = {}) {
   const kind = p?.kind;
-  const text = String(p?.text || (kind === 'teammate' ? p?.role : '') || '').trim();
-  const why = rejectReason(text);
+  const given = String(p?.text || (kind === 'teammate' ? p?.role : '') || '').trim();
+  // A long note is shortened, never refused for its length (the summary has its own, longer limit).
+  const text = kind === 'summary' ? trimNote(given, LIMITS.summary) : trimNote(given);
+  const trimmed = text !== given.replace(/\s+/g, ' ').trim();
+  const why = contentReason(text);
   if (why) return { ok: false, reason: why, nb };
   // One-shift TTL. The tool exchange already holds this note for this shift.
   // Do not persist it or evict a real record from the next shift's notebook.
@@ -163,7 +183,7 @@ export function propose(nb, p, { observed = new Set(), today, image } = {}) {
     while (!fits(out) && out.practices.length) out.practices.shift();
     if (!fits(out)) return { ok: false, reason: 'notebook full: hand this off in the app instead', nb };
   }
-  return { ok: true, nb: out };
+  return trimmed ? { ok: true, nb: out, trimmed: true, text } : { ok: true, nb: out };
 }
 export const promptText = (nb) => {
   const lines = [];

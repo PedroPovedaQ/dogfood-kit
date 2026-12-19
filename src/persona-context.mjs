@@ -1,16 +1,21 @@
 // A worker's context, kept small and cache-friendly:
 //   - a stable prefix (tools, common policy, job pack, company facts) serialized the same way on every call, with the
 //     changing parts (time, scores, notebook, current case) after it;
-//   - deterministic compaction every 8 turns or at 12k context tokens: the prefix, a factual ledger (record ids,
-//     amounts, exact errors, ownership, commitments, uncertain saves) and the last four complete assistant/tool
-//     exchanges. No summary call, and evidence is never summarized away: the ledger quotes it;
+//   - deterministic compaction every 20 turns or at 48k context tokens (DF_COMPACT_TURNS / DF_COMPACT_TOKENS; the
+//     cached prefix keeps a longer context cheap): the prefix, the worker's own conclusions and decisions ("what I
+//     know / what I decided"), a factual ledger (record ids, amounts, exact errors, ownership, commitments, uncertain
+//     saves) and the last six complete assistant/tool exchanges (DF_COMPACT_KEEP). No summary call, and evidence is
+//     never summarized away: the ledger quotes it;
 //   - accessibility-diff snapshots: what changed on the page since the worker last looked at it;
 //   - screen fingerprints, so "the screen didn't change after an action that should have changed it" is visible.
 import crypto from 'node:crypto';
 
-export const COMPACT_EVERY_TURNS = Number(process.env.DF_COMPACT_TURNS || 8);
-export const COMPACT_AT_TOKENS = Number(process.env.DF_COMPACT_TOKENS || 12000);
-export const KEEP_EXCHANGES = 4;
+const setting = (v, d, min) => (Number.isFinite(Number(v)) && Number(v) >= min ? Number(v) : d);
+export const COMPACT_EVERY_TURNS = setting(process.env.DF_COMPACT_TURNS, 20, 2);
+export const COMPACT_AT_TOKENS = setting(process.env.DF_COMPACT_TOKENS, 48000, 2000);
+export const KEEP_EXCHANGES = setting(process.env.DF_COMPACT_KEEP, 6, 1);
+/** How many of the worker's own conclusions and decisions are carried, and how long each may be. */
+export const CARRY = { know: 14, decided: 8, chars: 320 };
 
 /** ~4 characters a token: good enough to decide when to compact and to reserve worst-case spend. */
 export function estimateTokens(messages) {
@@ -84,7 +89,30 @@ export class Ledger {
     this.max = max;
     this.lines = [];
     this.pinned = [];
+    this.known = [];
+    this.decided = [];
     this.observedIds = new Set();
+  }
+  /**
+   * The worker's own conclusion ("thread 177 fits T-108: 14 mi deadhead"). Carried word for word across every
+   * compaction; one about the same subject replaces the earlier one, and the oldest go first when the block is full.
+   */
+  know(text, subject = null) {
+    return carry(this.known, text, subject, CARRY.know);
+  }
+  /** A decision the worker made, with its reason. Carried like `know`. */
+  decide(text, subject = null) {
+    return carry(this.decided, text, subject, CARRY.decided);
+  }
+  /** The "what I know / what I decided" block, or '' when the worker has recorded neither. */
+  carried() {
+    const block = (title, items) => (items.length ? `${title}\n${items.map((x) => `- ${x.text}`).join('\n')}` : '');
+    return [
+      block('What you know (your own conclusions from this shift; they stand, do not reread the same records to find them again):', this.known),
+      block('What you decided (and why):', this.decided),
+    ]
+      .filter(Boolean)
+      .join('\n\n');
   }
   /** One worker step: what it tried and what came back (exact errors, toasts, ids and amounts). */
   step(turn, why, result, { consequential = false } = {}) {
@@ -116,10 +144,22 @@ export class Ledger {
       recent.unshift(this.lines[i]);
       budget -= this.lines[i].length + 1;
     }
-    return `${
+    const own = this.carried();
+    return `${own ? own + '\n\n' : ''}${
       pinned.length ? 'Kept (do not lose):\n' + pinned.join('\n') + '\n\n' : ''
     }What you did and saw (oldest first, quoted):\n${recent.join('\n') || '(nothing yet)'}`;
   }
+}
+
+function carry(list, text, subject, max) {
+  const t = String(text || '').replace(/\s+/g, ' ').trim().slice(0, CARRY.chars);
+  if (!t) return false;
+  const key = subject ? String(subject).toLowerCase().trim() : null;
+  const at = list.findIndex((x) => x.text === t || (key && x.subject === key));
+  if (at >= 0) list.splice(at, 1);
+  list.push({ text: t, subject: key });
+  while (list.length > max) list.shift();
+  return true;
 }
 
 /**
@@ -129,7 +169,7 @@ export class Ledger {
 export function compactMessages(
   messages,
   ledger,
-  { prefixCount = 2, keep = KEEP_EXCHANGES, extra = [] } = {}
+  { prefixCount = 2, keep = KEEP_EXCHANGES, extra = [], note = '' } = {}
 ) {
   const prefix = messages.slice(0, prefixCount);
   const ex = exchanges(messages, prefixCount);
@@ -145,7 +185,7 @@ export function compactMessages(
     role: 'user',
     content: `[context compacted by the runner: your earlier steps are below as a factual ledger; the last ${
       complete.length
-    } exchanges follow as they were]\n${ledger.text()}`,
+    } exchanges follow as they were. Page contents you read earlier are gone: what you concluded from them is only what is written below]${note ? '\n' + note : ''}\n${ledger.text()}`,
   };
   return [...prefix, ...extra, ledgerMsg, ...kept, ...tail];
 }

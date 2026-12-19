@@ -21,6 +21,8 @@ export function createEmployeeHooks({ persona, home, tenant, wave, arm, image, r
     introduction: any;
 }): {
     mode: string;
+    /** Added to the runner's message when older steps are dropped. */
+    compactNote: string;
     checkHandoff: any;
     role: any;
     extraTools: {
@@ -110,6 +112,10 @@ export function createEmployeeHooks({ persona, home, tenant, wave, arm, image, r
                         type: string;
                         enum: string[];
                     };
+                    decided: {
+                        type: string;
+                        description: string;
+                    };
                     text: {
                         type: string;
                     };
@@ -137,7 +143,10 @@ export function createEmployeeHooks({ persona, home, tenant, wave, arm, image, r
     beforeTurn(turn: any, ctx: any): {
         tools: boolean;
         push: any[];
-    };
+    } | Promise<{
+        tools: boolean;
+        push: any[];
+    }>;
     /** The `shift` tool. Typed state only: nothing here touches the app. */
     onShift(a: any, ctx: any): string | Promise<string>;
     stateForReport(): {
@@ -308,18 +317,24 @@ export namespace SHIFT_TOOL {
                     let _enum_1: string[];
                     export { _enum_1 as enum };
                 }
-                export namespace text {
+                export namespace decided {
                     let type_25: string;
                     export { type_25 as type };
+                    let description_5: string;
+                    export { description_5 as description };
                 }
-                export namespace name_1 {
+                export namespace text {
                     let type_26: string;
                     export { type_26 as type };
                 }
-                export { name_1 as name };
-                export namespace role {
+                export namespace name_1 {
                     let type_27: string;
                     export { type_27 as type };
+                }
+                export { name_1 as name };
+                export namespace role {
+                    let type_28: string;
+                    export { type_28 as type };
                 }
             }
             export let required: string[];

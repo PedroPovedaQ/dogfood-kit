@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2] - 2026-12-19
+
+### Added
+
+- "What you know / what you decided": the worker's own conclusions and decisions are carried word for word across every compaction (`Ledger.know`, `Ledger.decide`, `Ledger.carried`). The `shift` tool has a `remember` action for them, and every `choose` is kept with its evidence and what was set aside.
+- `liveStatus(role, { persona })` adapter hook, may be async: a short line read from the app at the start of the shift, with each time update and in the answer to `choose` (for example: new work that arrived and what fits it). `runPersona` awaits `hooks.beforeTurn`.
+- `notebook.trimNote` and `notebook.contentReason`.
+- `DF_COMPACT_KEEP`: how many complete exchanges survive a compaction (default 6, was 4).
+
+### Changed
+
+- Compaction defaults are 48,000 tokens or 20 turns (were 12,000 / 8); `DF_COMPACT_TOKENS` and `DF_COMPACT_TURNS` still override them. With a cached prefix the longer context is cheap, and workers were forgetting what they had read a few calls earlier.
+- A notebook note that is too long is shortened at a sentence or a word and the worker is shown what was kept; it is no longer refused. What a note says (test material, instructions, sensitive details) is still checked.
+- The compaction message says that earlier page contents are gone and only what is written there remains.
+
 ## [0.1.1] - 2026-12-19
 
 ### Added

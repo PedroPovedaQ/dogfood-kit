@@ -24,10 +24,11 @@ export function extractFacts(text: any, patterns?: RegExp[]): {
  * Rebuild the message list: the prefix messages (system + the first task message), one ledger message, then the
  * last KEEP_EXCHANGES complete exchanges, untouched (a tool call never loses its answers).
  */
-export function compactMessages(messages: any, ledger: any, { prefixCount, keep, extra }?: {
+export function compactMessages(messages: any, ledger: any, { prefixCount, keep, extra, note }?: {
     prefixCount?: number;
-    keep?: number;
+    keep?: any;
     extra?: any[];
+    note?: string;
 }): any[];
 /**
  * The page now vs the worker's last look at the same route: added and removed lines, with the open dialog, toasts and
@@ -38,16 +39,32 @@ export function snapDiff(prev: any, next: any, { max }?: {
 }): string;
 /** A stable hash of what a result showed, ignoring the toast line and timings: "did the screen change?". */
 export function fingerprint(text: any): string;
-export const COMPACT_EVERY_TURNS: number;
-export const COMPACT_AT_TOKENS: number;
-export const KEEP_EXCHANGES: 4;
+export const COMPACT_EVERY_TURNS: any;
+export const COMPACT_AT_TOKENS: any;
+export const KEEP_EXCHANGES: any;
+export namespace CARRY {
+    let know: number;
+    let decided: number;
+    let chars: number;
+}
 export class Ledger {
     constructor(max: number, patterns: any);
     patterns: any;
     max: number;
     lines: any[];
     pinned: any[];
+    known: any[];
+    decided: any[];
     observedIds: Set<any>;
+    /**
+     * The worker's own conclusion ("thread 177 fits T-108: 14 mi deadhead"). Carried word for word across every
+     * compaction; one about the same subject replaces the earlier one, and the oldest go first when the block is full.
+     */
+    know(text: any, subject?: any): boolean;
+    /** A decision the worker made, with its reason. Carried like `know`. */
+    decide(text: any, subject?: any): boolean;
+    /** The "what I know / what I decided" block, or '' when the worker has recorded neither. */
+    carried(): string;
     /** One worker step: what it tried and what came back (exact errors, toasts, ids and amounts). */
     step(turn: any, why: any, result: any, { consequential }?: {
         consequential?: boolean;

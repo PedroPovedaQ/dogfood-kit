@@ -4,14 +4,14 @@ import * as notebook from './notebook.mjs';
 export const EMPLOYEE_CALLS = 220;
 export const REPORT_RESERVE_CALLS = 10;
 export const CLOSE_MINUTES = 5;
-const ACTIONS = ['choose', 'claim', 'progress', 'escalate', 'handoff', 'note', 'idle', 'advice'];
+const ACTIONS = ['choose', 'claim', 'progress', 'escalate', 'handoff', 'note', 'remember', 'idle', 'advice'];
 
 export const SHIFT_TOOL = {
   type: 'function',
   function: {
     name: 'shift',
     description:
-      'Record your shift state (no effect on the app): choose (up to 3 candidates and your pick), claim (a record you took), progress (done / waiting / blocked / failed with the fact you saw), escalate, handoff, note (use kind environment for setup, login or harness problems, expires this shift), idle (nothing useful to do), advice (ask a senior colleague when stuck). Returns the time and budget left.',
+      'Record your shift state (no effect on the app): choose (up to 3 candidates and your pick), claim (a record you took), progress (done / waiting / blocked / failed with the fact you saw), escalate, handoff, note (use kind environment for setup, login or harness problems, expires this shift), remember (a conclusion you reached or a decision you made this shift, in text: it stays in front of you when your older steps are dropped, so record it as soon as you have it), idle (nothing useful to do), advice (ask a senior colleague when stuck). Returns the time and budget left.',
     parameters: {
       type: 'object',
       properties: {
@@ -51,6 +51,10 @@ export const SHIFT_TOOL = {
         due: { type: 'string' },
         acknowledged: { type: 'boolean' },
         kind: { type: 'string', enum: ['open_item', 'teammate', 'practice', 'summary', 'environment'] },
+        decided: {
+          type: 'boolean',
+          description: 'remember: true when the text is a decision you made (with its reason), not a fact you found',
+        },
         text: { type: 'string' },
         name: { type: 'string' },
         role: { type: 'string' },
@@ -124,6 +128,17 @@ export function createEmployeeHooks({
     }
     return closed;
   };
+  /** The adapter's live line (new work that arrived, with what fits it): read at the start and with each time update. */
+  const refreshLive = async () => {
+    if (typeof adapter.liveStatus !== 'function') return '';
+    try {
+      const text = await adapter.liveStatus(role, { persona });
+      st.live = typeof text === 'string' ? text.trim().slice(0, 1200) : '';
+    } catch {
+      // an unreadable source changes nothing: the last line stands
+    }
+    return st.live || '';
+  };
   const left = () => Math.max(0, lengthMs - (clock() - start));
   const closeAt = Math.min(CLOSE_MINUTES * 60e3, lengthMs / 6);
   const summary = (ctx) =>
@@ -136,6 +151,9 @@ export function createEmployeeHooks({
 
   return {
     mode: 'employee',
+    /** Added to the runner's message when older steps are dropped. */
+    compactNote:
+      'Only the lines below and the last exchanges are left of your shift so far. When you reach a conclusion or make a decision, record it at once with shift "remember" (one or two sentences, with the record and the numbers), so it is still here after the next cut.',
     checkHandoff: adapter.checkHandoff,
     role: role,
     extraTools: [SHIFT_TOOL],
@@ -145,6 +163,7 @@ export function createEmployeeHooks({
      */
     async prepare() {
       resolvedAtStart.push(...(await resolveVerified()));
+      await refreshLive();
       return { resolved: [...resolvedAtStart] };
     },
     systemPrompt() {
@@ -195,7 +214,7 @@ ${
   unexplored
     ? 'Not used by anyone so far (only if it fits your work today; this is not a task list):\n' + unexplored + '\n\n'
     : ''
-}Start with Open.`;
+}${st.live ? 'Right now (read from the app a moment ago):\n' + st.live + '\n\n' : ''}Start with Open.`;
     },
     /** Before each model call: phases, time updates, the hard stop. Returns { tools: bool, push: [messages], stop: bool }. */
     beforeTurn(turn, ctx) {
@@ -233,12 +252,18 @@ ${
         const score = JSON.stringify(s.company || {});
         const changed = s.available && score !== st.lastScore;
         st.lastScore = score;
-        out.push.push({
-          role: 'user',
-          content:
-            summary(ctx) +
-            (changed ? `\nScorecard now: ${JSON.stringify({ company: s.company, yours: s.mine })}` : ''),
-        });
+        const update = (live) => {
+          out.push.push({
+            role: 'user',
+            content:
+              summary(ctx) +
+              (changed ? `\nScorecard now: ${JSON.stringify({ company: s.company, yours: s.mine })}` : '') +
+              (live ? `\nRight now: ${live}` : ''),
+          });
+          return out;
+        };
+        // With a live line the update waits for the adapter's read (a Promise); without one it stays synchronous.
+        return typeof adapter.liveStatus === 'function' ? refreshLive().then(update) : update('');
       }
       return out;
     },
@@ -256,8 +281,16 @@ ${
           if (pick?.what) {
             if (st.active && st.active !== pick.what) st.waiting = [st.active, ...st.waiting].slice(0, 2);
             st.active = String(pick.what).slice(0, 100);
+            // The choice and what it rested on stay with the worker across compactions.
+            const others = c.filter((x) => x !== pick && x?.what).map((x) => String(x.what).slice(0, 60));
+            ctx.ledger.decide?.(
+              `Chose "${String(pick.what).slice(0, 100)}"${pick.evidence ? ` because ${String(pick.evidence).slice(0, 120)}` : ''}${
+                pick.next ? `; next: ${String(pick.next).slice(0, 80)}` : ''
+              }${others.length ? `; set aside: ${others.join(' | ')}` : ''}`
+            );
           }
           ctx.signals.confidence = typeof a.confidence === 'number' ? a.confidence : undefined;
+          if (st.live) return `${summary(ctx)}\nRight now: ${st.live}`;
           break;
         }
         case 'claim':
@@ -319,6 +352,13 @@ ${
               () => record(null) // a checker that fails must never block a handoff
             );
         }
+        case 'remember': {
+          const text = typeof a.text === 'string' && a.text.trim() ? a.text : a.fact;
+          const kept = a.decided ? ctx.ledger.decide?.(text, rec) : ctx.ledger.know?.(text, rec);
+          if (!kept) return `${summary(ctx)}\nNothing to remember: put the conclusion or the decision in text.`;
+          st.remembered = (st.remembered || 0) + 1;
+          return `${summary(ctx)}\nKept${rec ? ` for ${rec}` : ''}: it stays in front of you for the rest of the shift.`;
+        }
         case 'note': {
           const r = notebook.propose(nb, a, {
             observed: ctx.ledger.observedIds,
@@ -328,7 +368,9 @@ ${
           if (r.ok) {
             nb = r.nb;
             st.notes.accepted++;
-            return `${summary(ctx)}\n${r.transient ? 'Environment note expires at shift end.' : 'Noted.'}`;
+            return `${summary(ctx)}\n${
+              r.transient ? 'Environment note expires at shift end.' : r.trimmed ? `Noted, shortened to: "${r.text}"` : 'Noted.'
+            }`;
           }
           st.notes.refused.push(r.reason);
           return `${summary(ctx)}\nNot noted: ${r.reason}.`;

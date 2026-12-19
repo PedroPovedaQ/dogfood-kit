@@ -158,7 +158,7 @@ export async function runPersona({
       return '';
     }
   };
-  const ledger = new Ledger(3500, idPatterns);
+  const ledger = new Ledger(6000, idPatterns);
   const ctx = { calls: 0, turn: 0, ledger, signals: {}, overSaid: false };
   const budget = {
     max: maxUsd,
@@ -225,7 +225,7 @@ export async function runPersona({
     for (let turn = 1; turn <= budgetCalls * 3; turn++) {
       ctx.turn = turn;
       meta.turns = turn;
-      const plan = hooks.beforeTurn(turn, ctx) || { tools: true, push: [] };
+      const plan = (await hooks.beforeTurn(turn, ctx)) || { tools: true, push: [] };
       messages.push(...plan.push);
       // What became of this worker's bug reports since it was last told (a triage made during the shift).
       const news = turn > 1 ? reportStatus({ unseenOnly: true, mark: true }) : '';
@@ -235,7 +235,7 @@ export async function runPersona({
       }
       if (shouldCompact({ turn, lastCompactTurn: lastCompact, tokens: estimateTokens(messages) })) {
         const before = estimateTokens(messages);
-        messages = compactMessages(messages, ledger);
+        messages = compactMessages(messages, ledger, { note: hooks.compactNote || '' });
         lastCompact = turn;
         meta.compactions++;
         ev({ type: 'compact', turn, tokens_before: before, tokens_after: estimateTokens(messages) });
