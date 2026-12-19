@@ -217,6 +217,8 @@ async function findSnapshot(page, selector, find, max) {
   return result.length <= max ? result : result.slice(0, max - 1) + '…';
 }
 
+const ISSUES_TOLD = Symbol('dogfood-kit.issuesTold');
+
 /**
  * The operations for one worker. `identity` = { email, app, tz?, role? } from the run roster, where `app` is 'web'
  * or the name you give your second app; `pageFor(opts)` returns that identity's signed-in page; `api(method, path)`
@@ -288,11 +290,14 @@ export function makeOps({
   const exportsDir = path.join(home, 'exports', worker);
   const uploadsDir = path.join(home, 'uploads', worker);
   const handles = new Map(); // h -> page
-  const seenIssues = new Map(); // page -> index already reported
+  // How many of a page's issues the worker has been told. Kept on the page itself, not in this object: a runner
+  // that builds the operations anew for every call (one per request) would otherwise replay every old error with
+  // each call. A list that was emptied or replaced since starts over.
   const freshIssues = (page) => {
     const all = page.issues || [];
-    const from = seenIssues.get(page) || 0;
-    seenIssues.set(page, all.length);
+    const seen = page[ISSUES_TOLD];
+    const from = seen && seen.list === all && seen.count <= all.length ? seen.count : 0;
+    page[ISSUES_TOLD] = { list: all, count: all.length };
     return all.slice(from).map((x) => String(x).slice(0, 170).replace(/\n\s*/g, ' '));
   };
   const pageOf = (h) => {

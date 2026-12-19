@@ -167,6 +167,15 @@ export async function runPersona({
     waveSpent: () => waveSpent(home, wave),
   };
   const advisor = new Advisor(strong);
+  // Runner-side checks before the worker reads anything (e.g. notebook items the app shows as finished).
+  if (hooks.prepare) {
+    try {
+      const p = await hooks.prepare();
+      if (p?.resolved?.length) ev({ type: 'notebook', resolved: p.resolved.map((x) => redact(x).slice(0, 200)) });
+    } catch (e) {
+      ev({ type: 'error', text: `prepare: ${redact(e.message)}` });
+    }
+  }
   let messages = [
     { role: 'system', content: hooks.systemPrompt() },
     {
@@ -377,7 +386,7 @@ export async function runPersona({
             why: `shift: ${args.action || '?'}`,
             code: redact(JSON.stringify(args)).slice(0, 1500),
           });
-          result = hooks.onShift(args, ctx);
+          result = await hooks.onShift(args, ctx);
         } else if (call.function.name === 'report_bug' && reports) {
           ev({
             type: 'tool',
@@ -448,7 +457,7 @@ export async function runPersona({
   ev({ type: 'final', text: redact(final).slice(0, 8000), source: meta.report_source });
   if (hooks.finish) {
     try {
-      const f = hooks.finish({ report: final });
+      const f = await hooks.finish({ report: final });
       meta.notebook = f.notes;
     } catch (e) {
       ev({ type: 'error', text: `notebook: ${redact(e.message)}` });

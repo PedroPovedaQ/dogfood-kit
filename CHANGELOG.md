@@ -2,6 +2,23 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-19
+
+### Added
+
+- `validateHandoff(handoff, { persona, role })` adapter hook: the adapter can check a handoff at the moment the worker records it and say what is wrong while the worker can still fix it. A corrected handoff replaces the refused one.
+- `verifyOpenItem(item, { persona, role })` adapter hook and `hooks.prepare()`: open notebook items that the adapter's own evidence shows as finished are marked resolved by the runner, before the shift and at its end, and are listed once as finished.
+
+### Changed
+
+- The standup no longer tells workers to "recheck before trusting" their notebook: open items get one look, finished work stays finished. Workers were spending shifts verifying last shift's work again.
+- The close message says to hand off the way the adapter's Handoffs section says, not to "leave a handoff comment" (a role may have no comments, such as a driver with messages only).
+- `runPersona` awaits `hooks.onShift` and `hooks.finish`, and calls `hooks.prepare()` when present.
+
+### Fixed
+
+- A worker was told every old page error again on each call when the runner built `makeOps` per request. What has been told is now kept on the page.
+
 ## [0.1.0] - 2026-12-19
 
 First public release.

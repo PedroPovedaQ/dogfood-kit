@@ -172,7 +172,7 @@ export const promptText = (nb) => {
     lines.push(
       `Open: ${o.record}: ${o.text}${o.owner ? ` (owner ${o.owner})` : ''}${o.due ? ` due ${o.due}` : ''}${
         o.verified ? `, last verified ${o.verified}` : ''
-      } — recheck it in the app first`
+      } — look once to see where it stands`
     );
   for (const t of nb.teammates) lines.push(`Teammate: ${t.name}, ${t.role}`);
   for (const p of nb.practices) lines.push(`Learned${p.learned ? ` ${p.learned}` : ''}: ${p.text}`);

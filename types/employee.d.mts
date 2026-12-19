@@ -124,6 +124,13 @@ export function createEmployeeHooks({ persona, home, tenant, wave, arm, image, r
             };
         };
     }[];
+    /**
+     * Before the first message (async): with `adapter.verifyOpenItem`, open notebook items whose work the app shows
+     * as finished are marked resolved, so the worker is not sent to check them again.
+     */
+    prepare(): Promise<{
+        resolved: any[];
+    }>;
     systemPrompt(): any;
     firstMessage(ctx: any): string;
     /** Before each model call: phases, time updates, the hard stop. Returns { tools: bool, push: [messages], stop: bool }. */
@@ -132,7 +139,7 @@ export function createEmployeeHooks({ persona, home, tenant, wave, arm, image, r
         push: any[];
     };
     /** The `shift` tool. Typed state only: nothing here touches the app. */
-    onShift(a: any, ctx: any): string;
+    onShift(a: any, ctx: any): string | Promise<string>;
     stateForReport(): {
         phase: string;
         active: any;
@@ -161,7 +168,20 @@ export function createEmployeeHooks({ persona, home, tenant, wave, arm, image, r
             accepted: number;
             refused: any[];
         };
-    };
+    } | Promise<{
+        notebook: string;
+        notes: {
+            accepted: number;
+            refused: any[];
+        };
+    } | {
+        resolved: string[];
+        notebook: string;
+        notes: {
+            accepted: number;
+            refused: any[];
+        };
+    }>;
     /** A report rendered from the runner's own records when the model can't write one (402, allowance, a crash). */
     localReport(ledger: any, reason: any): string;
 };

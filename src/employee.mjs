@@ -105,6 +105,25 @@ export function createEmployeeHooks({
     lastUpdateTurn: 0,
     lastScore: null,
   };
+  /** Open notebook items the adapter's verifier found finished in the app: closed by the runner, never by a claim. */
+  const resolvedAtStart = [];
+  const resolveVerified = async (only = () => true) => {
+    if (typeof adapter.verifyOpenItem !== 'function') return [];
+    const closed = [];
+    for (const item of nb.open.filter((x) => x.state === 'open' && only(x))) {
+      let fact = null;
+      try {
+        fact = await adapter.verifyOpenItem({ ...item }, { persona, role });
+      } catch {
+        fact = null; // an unreadable source proves nothing: the item stays open
+      }
+      if (!fact) continue;
+      item.state = 'resolved';
+      item.resolved_by = 'runner';
+      closed.push(`${item.record}${typeof fact === 'string' ? ` (${fact.slice(0, 120)})` : ''}`);
+    }
+    return closed;
+  };
   const left = () => Math.max(0, lengthMs - (clock() - start));
   const closeAt = Math.min(CLOSE_MINUTES * 60e3, lengthMs / 6);
   const summary = (ctx) =>
@@ -120,6 +139,14 @@ export function createEmployeeHooks({
     checkHandoff: adapter.checkHandoff,
     role: role,
     extraTools: [SHIFT_TOOL],
+    /**
+     * Before the first message (async): with `adapter.verifyOpenItem`, open notebook items whose work the app shows
+     * as finished are marked resolved, so the worker is not sent to check them again.
+     */
+    async prepare() {
+      resolvedAtStart.push(...(await resolveVerified()));
+      return { resolved: [...resolvedAtStart] };
+    },
     systemPrompt() {
       return stablePrefix([
         { title: 'You', body: introduction },
@@ -144,8 +171,12 @@ Your shift: ${Math.round(
         lengthMs / 60e3
       )} minutes from now (hard stop at the end), about ${budgetCalls} tool calls; the last ${CLOSE_MINUTES} minutes or ${REPORT_RESERVE_CALLS} calls are for handoffs and your report.
 
-Your notebook (your own notes from earlier shifts; recheck before trusting):
-${notebook.promptText(nb) || '(empty: first shift)'}
+Your notebook (your own notes from earlier shifts: open items get one look to see where they stand; finished work stays finished):
+${notebook.promptText(nb) || '(empty: first shift)'}${
+        resolvedAtStart.length
+          ? `\nFinished since your last shift (the runner checked the app; do not reopen or verify again): ${resolvedAtStart.join('; ')}`
+          : ''
+      }
 
 Scorecard for your standup (numbers only; ${
         s.available
@@ -190,7 +221,7 @@ ${
           role: 'user',
           content: `${summary(
             ctx
-          )}\nClose now: finish at a safe point, leave a handoff comment on each open record you own (shift "handoff"), propose notebook notes, then write your report. No new work.`,
+          )}\nClose now: finish at a safe point, hand off each open record you own the way your Handoffs section says and record it (shift "handoff"), propose notebook notes, then write your report. No new work.`,
         });
         return out;
       }
@@ -263,14 +294,30 @@ ${
             due: field(a.due),
             acknowledged: !!a.acknowledged,
           };
-          st.handoffs.push(h);
-          if (rec)
-            ctx.ledger.pin(
-              `HANDOFF ${rec} -> ${h.owner || 'unassigned'} (${
-                h.acknowledged ? 'acknowledged' : 'not acknowledged'
-              }): next ${h.next || '?'}, due ${h.due || '?'}`
+          const record = (problem) => {
+            if (problem) h.problem = String(problem).slice(0, 300);
+            // A corrected handoff replaces the refused one for the same record instead of standing beside it.
+            const prior = st.handoffs.findIndex((x) => x.problem && x.record === h.record);
+            if (prior >= 0) st.handoffs.splice(prior, 1, h);
+            else st.handoffs.push(h);
+            if (rec)
+              ctx.ledger.pin(
+                `HANDOFF ${rec} -> ${h.owner || 'unassigned'} (${
+                  h.acknowledged ? 'acknowledged' : 'not acknowledged'
+                }): next ${h.next || '?'}, due ${h.due || '?'}${h.problem ? ' [not accepted as written]' : ''}`
+              );
+            return h.problem
+              ? `${summary(ctx)}\nHandoff recorded, but not accepted as written: ${h.problem} Fix it in the app if needed and record it again with shift "handoff".`
+              : summary(ctx);
+          };
+          // The adapter may check the handoff while the worker can still fix it (its format, or the saved note itself).
+          if (typeof adapter.validateHandoff !== 'function') return record(null);
+          return Promise.resolve()
+            .then(() => adapter.validateHandoff({ ...h }, { persona, role }))
+            .then(
+              (problem) => record(typeof problem === 'string' && problem.trim() ? problem.trim() : null),
+              () => record(null) // a checker that fails must never block a handoff
             );
-          break;
         }
         case 'note': {
           const r = notebook.propose(nb, a, {
@@ -329,8 +376,13 @@ ${
           nb.summary = s.slice(0, notebook.LIMITS.text);
       }
       // Claimed records not handed off or done stay as open items (only ids the worker saw).
-      notebook.save(nbFile, nb);
-      return { notebook: nbFile, notes: st.notes };
+      const done = () => {
+        notebook.save(nbFile, nb);
+        return { notebook: nbFile, notes: st.notes };
+      };
+      if (typeof adapter.verifyOpenItem !== 'function') return done();
+      // What is still open in the notebook and finished in the app is closed by the runner's own check.
+      return resolveVerified().then((closed) => ({ ...done(), resolved: closed }), done);
     },
     /** A report rendered from the runner's own records when the model can't write one (402, allowance, a crash). */
     localReport(ledger, reason) {
