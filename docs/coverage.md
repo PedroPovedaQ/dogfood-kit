@@ -30,7 +30,7 @@ const ops = makeOps({ worker, identity, coverage: coverage.for({ worker, role: i
 // The action-menu worker takes the same tracker: browserActions({ ..., coverage: coverage.for({ worker, role }) })
 ```
 
-Route patterns come from your adapter (`:name` is one segment, a trailing `*` is the rest). Without patterns, record ids are recognised by shape: digits, UUIDs, long hex strings and ULIDs become `:id`. A hash router's `#/path` is read as the path, and routes of a second app carry its name (`driver:/loads/:id`).
+Route patterns come from your adapter (`:name` is one segment, a trailing `*` is the rest). Without patterns, record ids are recognised by shape: digits, UUIDs, long hex strings and ULIDs become `:id`. A hash router's `#/path` is read as the path, and routes of a second app carry its name (`driver:/loads/:id`). If that app is served under a path, say so with `bases: { driver: '/driver' }`.
 
 Rows of a list are one control: digits in a test id or a name are folded, and a link without a test id is identified by where it goes, so `INV-101` and `INV-102` are the same "link to an invoice".
 

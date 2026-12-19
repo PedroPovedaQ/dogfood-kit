@@ -72,7 +72,7 @@ const UNIVERSE = {
 };
 
 function recordWave(dir, wave, at) {
-  const cov = createCoverage({ dir, wave, routes: UNIVERSE.routes, apiRoutes: UNIVERSE.api, now: () => new Date(at) });
+  const cov = createCoverage({ dir, wave, routes: UNIVERSE.routes, apiRoutes: UNIVERSE.api, bases: { driver: '/driver' }, now: () => new Date(at) });
   return cov;
 }
 
@@ -96,12 +96,14 @@ test('the universe is diffed per role: never used, used but failing, and what it
   dana.api('GET', 'http://app/api/loads?page=2', 200);
   dana.api('GET', 'http://app/api/me', 200);
   dana.api('GET', 'http://app/assets/app.js', 200);
-  cov.for({ worker: 'omar', role: 'driver', app: 'driver' }).visit('http://pwa/#/loads');
+  const omar = cov.for({ worker: 'omar', role: 'driver', app: 'driver' });
+  omar.visit('http://pwa/driver/#/loads');
+  omar.visit('http://pwa/driver/');
 
   const state = cov.state();
   assert.deepEqual(Object.keys(state.roles.dispatch.pages).sort(), ['/dispatch', '/loads/:id', '/settings/profile']);
   assert.equal(Object.keys(state.roles.dispatch.controls).length, 3, 'two links to the same kind of record are one control');
-  assert.deepEqual(Object.keys(state.roles.driver.pages), ['driver:/loads']);
+  assert.deepEqual(Object.keys(state.roles.driver.pages), ['driver:/loads', 'driver:/']);
 
   const d = diffUniverse(state, UNIVERSE, { role: 'dispatch' });
   assert.deepEqual(d.routes.map((r) => r.route), ['/dispatch', '/loads/:id', '/safety']);
@@ -121,7 +123,7 @@ test('the universe is diffed per role: never used, used but failing, and what it
   // Accounting never worked: its inventory comes from the universe alone.
   assert.deepEqual(score.roles.accounting.pages, { covered: 0, total: 3, pct: 0, visited: 0 });
   assert.deepEqual(score.roles.accounting.controls, { covered: 0, total: 1, pct: 0 });
-  assert.deepEqual(score.overall.pages, { covered: 3, total: 6, pct: 50, visited: 4 });
+  assert.deepEqual(score.overall.pages, { covered: 3, total: 6, pct: 50, visited: 5 });
   const sections = Object.fromEntries(score.overall.sections.map((s) => [s.section, s]));
   assert.equal(sections.Accounting.untouched, true);
   assert.equal(sections.Dispatch.untouched, false);
@@ -130,7 +132,7 @@ test('the universe is diffed per role: never used, used but failing, and what it
   // Without a universe the page and API denominators are unknown, never 0% or 100%.
   const blind = scoreCoverage(state, {});
   assert.equal(blind.overall.pages.pct, null);
-  assert.equal(blind.overall.pages.visited, 4);
+  assert.equal(blind.overall.pages.visited, 5);
   assert.equal(blind.overall.api.pct, null);
   assert.equal(blind.overall.controls.pct, 33);
 });

@@ -56,6 +56,17 @@ export function normalizeRoute(input, patterns = [], { hash = true } = {}) {
   return '/' + parts.map((s) => (ID_SEGMENT.test(s) ? ':id' : s)).join('/');
 }
 
+/** An app served under a path (`/driver`) has its routes read without it, unless the address is a `#/` route. */
+function withoutBase(url, base) {
+  if (!base) return url;
+  try {
+    const u = new URL(String(url), 'http://app.invalid');
+    if (!u.hash.startsWith('#/') && (u.pathname === base || u.pathname.startsWith(base + '/'))) return u.pathname.slice(base.length) || '/';
+  } catch {
+    /* not an address */
+  }
+  return url;
+}
 /** Routes of a second app carry its name: `driver:/loads/:id`. */
 export const routeKey = (app, route) => (app && app !== 'web' ? `${app}:${route}` : route);
 const stable = (s, n = 80) =>
@@ -416,11 +427,12 @@ export function coverageHint(score, role, { max = 2, seed = 0, scope = 'yet' } =
  * @param {any[]} [options.routes] Route patterns (the universe's routes).
  * @param {any[]} [options.apiRoutes] API route patterns (the universe's API routes).
  * @param {RegExp} [options.api] Which request paths are the app's API. Default `/api/…`.
+ * @param {Record<string, string>} [options.bases] Path an app is served under, by app name: `{ driver: '/driver' }`.
  * @param {number} [options.maxScan] Controls read per page look.
  * @param {number} [options.saveMs] How long changes wait before they are written.
  * @param {() => Date} [options.now]
  */
-export function createCoverage({ dir, wave = 'wave', routes = [], apiRoutes = [], api = /^\/api\//, maxScan = 400, saveMs = 1500, now = () => new Date() }) {
+export function createCoverage({ dir, wave = 'wave', routes = [], apiRoutes = [], api = /^\/api\//, bases = {}, maxScan = 400, saveMs = 1500, now = () => new Date() }) {
   if (!WAVE_RE.test(wave)) throw Error('invalid wave name');
   const file = path.join(dir, 'waves', `${wave}.json`);
   let state = emptyCoverage(wave, now().toISOString());
@@ -466,7 +478,7 @@ export function createCoverage({ dir, wave = 'wave', routes = [], apiRoutes = []
       return b;
     };
     const patterns = byApp.get(app || 'web') || [];
-    const routeOf = (url) => routeKey(app, normalizeRoute(url, patterns));
+    const routeOf = (url) => routeKey(app, normalizeRoute(withoutBase(url, bases[app || 'web']), patterns));
     const attached = new WeakSet();
     const counted = new Set();
     let last = null;
@@ -608,13 +620,14 @@ export function createCoverage({ dir, wave = 'wave', routes = [], apiRoutes = []
  *   `open()` returns that role's signed-in Playwright page.
  * @param {any[]} options.routes The universe's routes.
  * @param {string} [options.base] Origin to open routes on, when a role has none.
+ * @param {Record<string, string>} [options.bases] Path an app is served under, by app name.
  * @param {number} [options.settleMs]
  * @param {number} [options.timeout]
  * @param {boolean} [options.readOnly] Refuse non-GET requests while crawling. Default true.
  * @param {number} [options.maxScan] Controls read per page.
  * @param {(event: { role: string, route: string, status: string }) => void} [options.onProgress]
  */
-export async function crawlCoverage({ roles, routes, base, settleMs = 400, timeout = 20000, readOnly = true, maxScan = 600, onProgress = () => {} }) {
+export async function crawlCoverage({ roles, routes, base, bases = {}, settleMs = 400, timeout = 20000, readOnly = true, maxScan = 600, onProgress = () => {} }) {
   const universe = normalizeUniverse({ routes });
   const found = new Map();
   const reached = {};
@@ -641,7 +654,7 @@ export async function crawlCoverage({ roles, routes, base, settleMs = 400, timeo
           await page.goto(new URL(href, origin).href, { waitUntil: 'load', timeout });
           await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
           await page.waitForTimeout(settleMs);
-          const landed = routeKey(app, normalizeRoute(page.url(), patterns));
+          const landed = routeKey(app, normalizeRoute(withoutBase(page.url(), bases[app]), patterns));
           if (landed !== r.route) {
             unreachable.push({ role: who.role, route: r.route, landed });
             onProgress({ role: who.role, route: r.route, status: 'redirected' });

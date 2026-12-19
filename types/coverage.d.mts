@@ -323,16 +323,18 @@ export function coverageHint(score: ReturnType<typeof scoreCoverage>, role: stri
  * @param {any[]} [options.routes] Route patterns (the universe's routes).
  * @param {any[]} [options.apiRoutes] API route patterns (the universe's API routes).
  * @param {RegExp} [options.api] Which request paths are the app's API. Default `/api/…`.
+ * @param {Record<string, string>} [options.bases] Path an app is served under, by app name: `{ driver: '/driver' }`.
  * @param {number} [options.maxScan] Controls read per page look.
  * @param {number} [options.saveMs] How long changes wait before they are written.
  * @param {() => Date} [options.now]
  */
-export function createCoverage({ dir, wave, routes, apiRoutes, api, maxScan, saveMs, now }: {
+export function createCoverage({ dir, wave, routes, apiRoutes, api, bases, maxScan, saveMs, now }: {
     dir: string;
     wave?: string;
     routes?: any[];
     apiRoutes?: any[];
     api?: RegExp;
+    bases?: Record<string, string>;
     maxScan?: number;
     saveMs?: number;
     now?: () => Date;
@@ -550,13 +552,14 @@ export function createCoverage({ dir, wave, routes, apiRoutes, api, maxScan, sav
  *   `open()` returns that role's signed-in Playwright page.
  * @param {any[]} options.routes The universe's routes.
  * @param {string} [options.base] Origin to open routes on, when a role has none.
+ * @param {Record<string, string>} [options.bases] Path an app is served under, by app name.
  * @param {number} [options.settleMs]
  * @param {number} [options.timeout]
  * @param {boolean} [options.readOnly] Refuse non-GET requests while crawling. Default true.
  * @param {number} [options.maxScan] Controls read per page.
  * @param {(event: { role: string, route: string, status: string }) => void} [options.onProgress]
  */
-export function crawlCoverage({ roles, routes, base, settleMs, timeout, readOnly, maxScan, onProgress }: {
+export function crawlCoverage({ roles, routes, base, bases, settleMs, timeout, readOnly, maxScan, onProgress }: {
     roles: {
         role: string;
         app?: string;
@@ -566,6 +569,7 @@ export function crawlCoverage({ roles, routes, base, settleMs, timeout, readOnly
     }[];
     routes: any[];
     base?: string;
+    bases?: Record<string, string>;
     settleMs?: number;
     timeout?: number;
     readOnly?: boolean;

@@ -72,6 +72,7 @@ Next steps
       roles,
       routes: universe.routes || [],
       base: c.base,
+      bases: c.bases || {},
       readOnly: c.readOnly !== false,
       onProgress: (e) => console.log(`${e.role.padEnd(14)} ${e.route.padEnd(44)} ${e.status}`),
     });
