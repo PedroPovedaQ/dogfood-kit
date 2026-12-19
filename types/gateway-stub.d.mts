@@ -1,16 +1,17 @@
 #!/usr/bin/env node
-export function chatJson({ message, usage, provider, model }: {
+export function chatJson({ message, usage, provider, model, finish_reason }: {
     message: any;
     usage?: {};
     provider?: string;
     model?: string;
+    finish_reason?: any;
 }): {
     id: string;
     model: string;
     choices: {
         index: number;
         message: any;
-        finish_reason: string;
+        finish_reason: any;
     }[];
     usage: {
         prompt_tokens: any;

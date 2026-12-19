@@ -81,7 +81,7 @@ export async function runPersona({
   budgetCalls = hooks.mode === 'employee' ? EMPLOYEE_CALLS : 160,
   maxUsd = 3,
   waveMaxUsd = null,
-  maxTokens = 4096,
+  maxTokens = 8192,
   reports = null,
 }) {
   if (!NAME_RE.test(persona)) throw Error('invalid persona');
@@ -188,6 +188,9 @@ export async function runPersona({
   let lastIntent = '';
   let lastPrint = null;
   let nudges = 0;
+  // A reply cut at the output limit before any text or tool call: the next call gets twice the room, once.
+  let boosted = false;
+  let emptyStop = false;
   const account = (u, kind = 'turn', latency = null) => {
     const source = kind === 'advice' ? strong : provider;
     meta.tokens_in += u.in;
@@ -272,10 +275,31 @@ export async function runPersona({
         messages,
         tools: plan.tools ? tools : undefined,
         session,
-        maxTokens: maxTokens,
+        maxTokens: boosted ? maxTokens * 2 : maxTokens,
         budget,
       });
       account(r.usage, 'turn', r.latency_ms);
+      const choice = r.json.choices[0];
+      // The model spent its whole output limit (thinking counts) and produced neither text nor a tool call. That is
+      // not the worker stopping: it costs no reminder. Once, the call is repeated with twice the room.
+      if (choice.finish_reason === 'length' && !String(choice.message?.content || '').trim() && !choice.message?.tool_calls?.length) {
+        const limit = boosted ? maxTokens * 2 : maxTokens;
+        meta.output_limit_hits = (meta.output_limit_hits || 0) + 1;
+        ev({ type: 'output_limit', turn, max_tokens: limit, retried: !boosted });
+        if (boosted)
+          throw new Stop(
+            'output_limit',
+            `the model used its whole output limit (${limit} tokens) twice in a row without text or a tool call`
+          );
+        boosted = true;
+        messages.push({
+          role: 'user',
+          content:
+            '[runner] Your last reply ran out of room before it said or did anything: the thinking used all of it. Nothing was lost. Think briefly and take one small step now: a single tool call.',
+        });
+        continue;
+      }
+      boosted = false;
       const msg = JSON.parse(
         JSON.stringify(r.json.choices[0].message, (_, v) => (typeof v === 'string' ? redact(v) : v))
       );
@@ -303,8 +327,11 @@ export async function runPersona({
           continue;
         }
         final = msg.content || '';
+        emptyStop = !final.trim();
         break;
       }
+      // The worker is working again: earlier reminders are behind it.
+      nudges = 0;
       const images = [];
       for (const call of msg.tool_calls) {
         let args = {};
@@ -419,7 +446,10 @@ export async function runPersona({
       if (images.length) messages.push({ role: 'user', content: images });
       save();
     }
-    if (!final) throw new Stop('turns', 'turn limit reached without a report');
+    if (!final.trim())
+      throw emptyStop
+        ? new Stop('empty_reply', 'the model answered with no text and no tool call, after the reminders or at the report')
+        : new Stop('turns', 'turn limit reached without a report');
     meta.status = 'done';
   } catch (e) {
     meta.status = e instanceof Stop ? 'stopped' : 'failed';

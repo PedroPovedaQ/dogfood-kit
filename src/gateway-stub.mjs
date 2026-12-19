@@ -3,10 +3,10 @@
 // it answers like the Vercel AI Gateway (/gw/...) or OpenCode Go (/go/openai/v1/..., /go/v1/usage, /go/v1/models),
 // records every request (headers + body) and follows a script you give it.
 //   node gateway-stub.mjs [port]     a demo script: two browser calls, one shift, then a report (dry runs)
-// Tests import startStub({ script }) where script(req, n) returns { status?, json?, message?, usage? }.
+// Tests import startStub({ script }) where script(req, n) returns { status?, json?, message?, usage?, finish_reason? }.
 import http from 'node:http';
 
-export function chatJson({ message, usage = {}, provider = 'gateway', model = 'stub' }) {
+export function chatJson({ message, usage = {}, provider = 'gateway', model = 'stub', finish_reason = null }) {
   const u = {
     prompt_tokens: usage.in ?? 1000,
     completion_tokens: usage.out ?? 100,
@@ -33,7 +33,7 @@ export function chatJson({ message, usage = {}, provider = 'gateway', model = 's
       {
         index: 0,
         message: { role: 'assistant', content: '', ...message },
-        finish_reason: message.tool_calls ? 'tool_calls' : 'stop',
+        finish_reason: finish_reason || (message.tool_calls ? 'tool_calls' : 'stop'),
       },
     ],
     usage: u,
@@ -94,7 +94,8 @@ export function startStub({
       return send(out.status, out.json || { error: { message: 'stub error' } });
     return send(
       200,
-      out.json || chatJson({ message: out.message, usage: out.usage, provider, model: entry.body?.model })
+      out.json ||
+        chatJson({ message: out.message, usage: out.usage, provider, model: entry.body?.model, finish_reason: out.finish_reason })
     );
   });
   return new Promise((resolve) =>

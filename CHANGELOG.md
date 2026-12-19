@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.3] - 2026-12-19
+
+### Fixed
+
+- A reply cut at the output limit (`finish_reason: "length"`) with no text and no tool call no longer counts as the worker stopping. The turn is asked again once with twice `maxTokens` and costs no reminder; the empty reply is not kept in the conversation. Two in a row end the shift with the stop reason `output_limit`. Each hit is an `output_limit` event and is counted in `meta.output_limit_hits`.
+- Reminders ("you stopped without a report") count stops in a row: a turn with a tool call clears them. Before, the third pause anywhere in a shift ended it.
+- An empty answer after the reminders stops as `empty_reply`. `turns` now only means the turn limit.
+
+### Changed
+
+- `runPersona`'s default `maxTokens` is 8192 (was 4096): reasoning counts against it.
+- The gateway stub's script may return `finish_reason`.
+
 ## [0.1.2] - 2026-12-19
 
 ### Added
