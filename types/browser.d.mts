@@ -34,13 +34,14 @@
  * @property {(page: any, record: string, identity: string) => Promise<string|null>|string|null} ownership Returns a revision string when this identity owns the record, else null.
  * @property {string} [path]
  * @property {number} [timeout]
+ * @property {any} [coverage] A tracker from `createCoverage().for(...)`: records the pages, controls and API calls used.
  */
 /**
  * Open an isolated, same-origin browser session that exposes only a named menu of controls.
  * @param {BrowserActionsOptions} options
  * @returns {Promise<Actions>}
  */
-export function browserActions({ browser, identity, origin, storageState, controls, finding, signedIn, ownership, path, timeout, }: BrowserActionsOptions): Promise<Actions>;
+export function browserActions({ browser, identity, origin, storageState, controls, finding, signedIn, ownership, path, timeout, coverage, }: BrowserActionsOptions): Promise<Actions>;
 /**
  * One entry on the worker's action menu.
  */
@@ -128,4 +129,8 @@ export type BrowserActionsOptions = {
     ownership: (page: any, record: string, identity: string) => Promise<string | null> | string | null;
     path?: string;
     timeout?: number;
+    /**
+     * A tracker from `createCoverage().for(...)`: records the pages, controls and API calls used.
+     */
+    coverage?: any;
 };

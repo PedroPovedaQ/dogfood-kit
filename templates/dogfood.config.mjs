@@ -45,6 +45,14 @@ export default {
     return 'Nothing has happened yet.';
   },
 
+  // Optional: app coverage. `dogfood-kit coverage crawl` signs in as each role, opens every route and lists its
+  // controls without clicking anything. See docs/coverage.md.
+  // coverage: {
+  //   base: ORIGIN,
+  //   universe: async () => ({ routes: ['/', '/invoices', { path: '/invoices/:id', example: '/invoices/42' }] }),
+  //   roles: [{ role: 'billing', open: async () => (await browser.newContext({ storageState: undefined })).newPage() }],
+  // },
+
   // What one worker can see and do. Expose trusted test ids only: no login, no links, no raw files.
   async open({ identity }, run) {
     return browserActions({

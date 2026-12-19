@@ -50,10 +50,11 @@ export function cleanFindings(rows: any): {
  *
  * @param {() => any} snapshot Returns `{ phase, workers, narrative?, timeline?, findings? }`, e.g. `run.snapshot(text)`.
  *   `timeline` comes from `timeline()`; `findings` defaults to the bug reports when `reports` is given.
- * @param {number | { port?: number, title?: string, shot?: ((identity: string) => any) | null, live?: ReturnType<typeof import('./live.mjs').liveHub> | null, reports?: ReturnType<typeof import('./reports.mjs').createReports> | null }} [options]
+ * @param {number | { port?: number, title?: string, shot?: ((identity: string) => any) | null, live?: ReturnType<typeof import('./live.mjs').liveHub> | null, reports?: ReturnType<typeof import('./reports.mjs').createReports> | null, coverage?: any }} [options]
  *   A port (0 picks a free one), or options. `live` adds the live view of every worker; `reports` lets the
  *   coordinator triage bug reports from the board; `shot(identity)` returns a worker's latest screenshot (PNG or
- *   JPEG bytes, or null), shown when a page cannot be streamed.
+ *   JPEG bytes, or null), shown when a page cannot be streamed. `coverage` is a `createCoverage()` recorder or a
+ *   function returning a coverage report: it adds the App coverage panel.
  * @returns {Promise<import('node:http').Server>}
  */
 export function board(snapshot: () => any, options?: number | {
@@ -62,9 +63,10 @@ export function board(snapshot: () => any, options?: number | {
     shot?: ((identity: string) => any) | null;
     live?: ReturnType<typeof import("./live.mjs").liveHub> | null;
     reports?: ReturnType<typeof import("./reports.mjs").createReports> | null;
+    coverage?: any;
 }): Promise<import("node:http").Server>;
 /**
- * The browser side of the board (`window.DogfoodBoard`: `table`, `findings`, `timeline`, `live`) and its
+ * The browser side of the board (`window.DogfoodBoard`: `table`, `findings`, `timeline`, `live`, `coverage`) and its
  * stylesheet, as strings to inline into a page served by `serveBoard`.
  */
 export const BOARD_KIT: Readonly<{

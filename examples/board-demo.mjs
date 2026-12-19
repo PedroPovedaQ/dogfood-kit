@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { rmSync } from 'node:fs';
 import { chromium } from 'playwright';
-import { board, createReports, createRun, liveHub, makeOps, timeline } from 'dogfood-kit';
+import { board, createCoverage, createReports, createRun, liveHub, makeOps, timeline } from 'dogfood-kit';
 
 const CUSTOMERS = ['Northwind', 'Globex', 'Initech', 'Umbrella', 'Hooli', 'Stark'];
 const TEAM = [
@@ -51,6 +51,17 @@ export async function startDemo({ port = 0 } = {}) {
   const run = createRun(tmpdir());
   const hub = liveHub();
   const reports = createReports({ file: join(run.dir, 'private', 'bug-reports.jsonl'), startAt: 170 });
+  // What the app can do. The demo's workers only ever open the invoice list, so the rest shows as untouched.
+  const universe = {
+    routes: ['/', '/customers', '/customers/:id', '/reports/aging', '/settings/users'],
+    api: ['POST /pay', 'POST /note', 'GET /customers'],
+    controls: [
+      { role: 'button', name: 'New customer', route: '/customers' },
+      { role: 'button', name: 'Export aging report', route: '/reports/aging' },
+      { role: 'button', name: 'Invite user', route: '/settings/users' },
+    ],
+  };
+  const coverage = createCoverage({ dir: join(run.dir, 'private', 'coverage'), wave: 'wave-1', routes: universe.routes, apiRoutes: universe.api, api: /^\/(pay|note|customers)/ });
   const browser = await chromium.launch();
   const stats = new Map(TEAM.map((w) => [w.identity, { ...w, status: 'working', calls: 0, cost: 0, lastActivity: new Date().toISOString(), why: '' }]));
 
@@ -62,7 +73,7 @@ export async function startDemo({ port = 0 } = {}) {
   async function work({ identity, role }, offset) {
     const context = await browser.newContext({ viewport: { width: 960, height: 600 } });
     const page = await context.newPage();
-    const ops = makeOps({ worker: identity, identity: { email: `${identity}@example.test`, role }, home: run.dir, WEB, pageFor: async () => page, live: hub.for(identity) });
+    const ops = makeOps({ worker: identity, identity: { email: `${identity}@example.test`, role }, home: run.dir, WEB, pageFor: async () => page, live: hub.for(identity), coverage: coverage.for({ worker: identity, role }) });
     const { h } = await ops.open({});
     await ops.page({ h, act: 'goto', args: ['/'] });
     const me = stats.get(identity);
@@ -122,7 +133,7 @@ export async function startDemo({ port = 0 } = {}) {
         }),
       };
     },
-    { port, live: hub, reports, title: 'Acme Billing · dogfood run' }
+    { port, live: hub, reports, coverage: () => coverage.report(universe), title: 'Acme Billing · dogfood run' }
   );
   return {
     url: 'http://127.0.0.1:' + server.address().port,

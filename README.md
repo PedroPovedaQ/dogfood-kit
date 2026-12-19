@@ -49,6 +49,7 @@ Unit tests check functions. End-to-end tests check the paths you thought of. Nei
 - ✅ **A readable "what happened"**: an hourly timeline with headline counters, filters and at most three summary bullets
 - ✅ **`report_bug` for workers**: evidence attached by the runner, look-alikes merged, and the verdict sent back to the reporter
 - ✅ **Findings table with triage**: reporter, status and evidence on the board; confirm, dismiss or mark fixed in one place
+- ✅ **App coverage score**: pages, controls and API endpoints the workers really used, per role and per wave, with a heatmap of what nobody touched
 - ✅ **Private run folders**: mode 0700, outside every git checkout, secrets never overwritten
 - ✅ **Claude Code skill template**: let Claude coordinate the whole run
 - ✅ **Types included**, zero runtime dependencies, and a Chromium smoke example that needs no model key
@@ -200,6 +201,12 @@ const server = await board(() => ({ ...run.snapshot(''), timeline: timeline(even
 - **Findings** lists every bug report with its reporter, status and evidence. Set a verdict there and the worker who reported it is told on its next turn: "F171 you reported: fixed in #294, recheck it."
 
 The board is loopback-only and read-only for viewers: they watch, they never drive. [The board guide](docs/board.md) has the details.
+
+### App coverage
+
+How much of your app did the workers really use? The browser layer records every page, control and API call while they work, and `dogfood-kit coverage crawl` finds what each role could have used. The board shows the score per wave and across waves, a heatmap per section, what was never used and what was used but failed. [The coverage guide](docs/coverage.md) explains the numbers.
+
+<p align="center"><img src="assets/coverage.png" alt="The App coverage panel: pages, controls used and API endpoints as percentages, a heatmap per section with untouched areas marked, and a sortable never-used list" width="820"></p>
 
 ## Concepts
 

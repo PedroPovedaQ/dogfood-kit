@@ -3,9 +3,10 @@ import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { cleanTimeline } from './timeline.mjs';
 import { REPORT_STATUSES } from './reports.mjs';
+import { cleanCoverage } from './coverage.mjs';
 
 /**
- * The browser side of the board (`window.DogfoodBoard`: `table`, `findings`, `timeline`, `live`) and its
+ * The browser side of the board (`window.DogfoodBoard`: `table`, `findings`, `timeline`, `live`, `coverage`) and its
  * stylesheet, as strings to inline into a page served by `serveBoard`.
  */
 export const BOARD_KIT = Object.freeze({
@@ -15,7 +16,7 @@ export const BOARD_KIT = Object.freeze({
 /** `<style>` and `<script>` tags that inline the board kit. Put them before your own script. */
 export const boardKitTags = () => `<style>${BOARD_KIT.css}</style>\n<script>${BOARD_KIT.js}</script>`;
 
-const page = (title, { live, triage }) => `<!doctype html><html lang="en"><meta charset="utf-8"><title>${title}</title>
+const page = (title, { live, triage, coverage }) => `<!doctype html><html lang="en"><meta charset="utf-8"><title>${title}</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 body{font:15px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;color:#1c1b19;background:#f7f7f5}
@@ -33,6 +34,7 @@ ${live ? '<section aria-labelledby="h-live"><h2 id="h-live">Live</h2><div id="li
 <section aria-labelledby="h-workers"><h2 id="h-workers">Workers</h2><div id="workers"></div></section>
 <section aria-labelledby="h-what"><h2 id="h-what">What happened</h2><div id="timeline"></div><p id="narrative"></p></section>
 <section aria-labelledby="h-findings"><h2 id="h-findings">Findings</h2><div id="findings"></div></section>
+${coverage ? '<section aria-labelledby="h-coverage"><h2 id="h-coverage">App coverage</h2><div id="coverage"></div></section>' : ''}
 </main>
 <script>
 const B = window.DogfoodBoard;
@@ -50,6 +52,7 @@ const workers = B.table($('workers'), { id: 'workers', rowKey: 'identity', empty
 ]});
 const live = ${live ? "B.live($('live'), { url: '/live' })" : 'null'};
 const timeline = B.timeline($('timeline'), { id: 'timeline' });
+const coverage = ${coverage ? "B.coverage($('coverage'), { id: 'coverage' })" : 'null'};
 let refresh;
 const findings = B.findings($('findings'), { id: 'findings', onChange: () => refresh(),
   triage: ${triage ? "{ url: (id) => '/findings/' + encodeURIComponent(id) + '/triage', headers: { 'x-dogfood-board': '1' } }" : 'null'} });
@@ -63,6 +66,7 @@ refresh = async function () {
     if (data.timeline) timeline.update(data.timeline);
     $('narrative').textContent = data.timeline ? '' : data.narrative ?? '';
     findings.update(data.findings);
+    if (coverage) coverage.update(data.coverage);
     $('updated').textContent = 'Updated ' + new Date().toLocaleTimeString();
   } catch { $('updated').textContent = 'Disconnected · last view may be stale'; }
 };
@@ -187,16 +191,17 @@ async function readJson(req, limit = 8192) {
  *
  * @param {() => any} snapshot Returns `{ phase, workers, narrative?, timeline?, findings? }`, e.g. `run.snapshot(text)`.
  *   `timeline` comes from `timeline()`; `findings` defaults to the bug reports when `reports` is given.
- * @param {number | { port?: number, title?: string, shot?: ((identity: string) => any) | null, live?: ReturnType<typeof import('./live.mjs').liveHub> | null, reports?: ReturnType<typeof import('./reports.mjs').createReports> | null }} [options]
+ * @param {number | { port?: number, title?: string, shot?: ((identity: string) => any) | null, live?: ReturnType<typeof import('./live.mjs').liveHub> | null, reports?: ReturnType<typeof import('./reports.mjs').createReports> | null, coverage?: any }} [options]
  *   A port (0 picks a free one), or options. `live` adds the live view of every worker; `reports` lets the
  *   coordinator triage bug reports from the board; `shot(identity)` returns a worker's latest screenshot (PNG or
- *   JPEG bytes, or null), shown when a page cannot be streamed.
+ *   JPEG bytes, or null), shown when a page cannot be streamed. `coverage` is a `createCoverage()` recorder or a
+ *   function returning a coverage report: it adds the App coverage panel.
  * @returns {Promise<import('node:http').Server>}
  */
 export function board(snapshot, options = 0) {
-  const { port = 0, title = 'Dogfood run', live = null, reports = null, shot = null } =
+  const { port = 0, title = 'Dogfood run', live = null, reports = null, shot = null, coverage = null } =
     typeof options === 'number' ? { port: options } : options || {};
-  const html = page(String(title).replace(/[<>&"]/g, ''), { live: !!live, triage: !!reports });
+  const html = page(String(title).replace(/[<>&"]/g, ''), { live: !!live, triage: !!reports, coverage: !!coverage });
   return serveBoard(
     async (req, res) => {
       const url = new URL(req.url, 'http://board');
@@ -234,6 +239,7 @@ export function board(snapshot, options = 0) {
         })),
         timeline: cleanTimeline(data.timeline),
         findings: cleanFindings(data.findings ?? reports?.list() ?? []),
+        coverage: coverage ? cleanCoverage(typeof coverage === 'function' ? await coverage() : coverage.report()) : undefined,
       };
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(state));
     },

@@ -1,5 +1,5 @@
 // dogfood-kit board kit: the browser side of the live board. No dependencies, no build step. It is inlined into
-// the board page and exposes window.DogfoodBoard = { table, findings, timeline, live }.
+// the board page and exposes window.DogfoodBoard = { table, findings, timeline, live, coverage }.
 // Everything is built with DOM nodes and textContent: data from workers and pages is never parsed as HTML.
 (function () {
   'use strict';
@@ -587,5 +587,105 @@
     };
   }
 
-  window.DogfoodBoard = { table, findings, timeline, live, el };
+  /**
+   * App coverage: headline numbers, a trend across waves, a heatmap per section, what was never used and what
+   * was used but failed. "This wave" or "All waves", overall or one role; both choices are remembered.
+   */
+  function coverage(root, { id = 'coverage' } = {}) {
+    root.classList.add('dfk');
+    let data = null;
+    let scope = store.get(id + ':scope', 'cumulative');
+    let role = store.get(id + ':role', '');
+    const scopes = [['wave', 'This wave'], ['cumulative', 'All waves']].map(([key, label]) =>
+      el('button', { class: 'dfk-btn', type: 'button', text: label, 'data-scope': key, onclick: () => ((scope = key), store.set(id + ':scope', key), draw()) })
+    );
+    const roleSelect = el('select', { 'aria-label': 'Coverage for role', onchange: (e) => ((role = e.target.value), store.set(id + ':role', role), draw()) });
+    const head = el('div', { class: 'dfk-counters' });
+    const trend = el('div', { class: 'dfk-cov-trend', role: 'img' });
+    const heat = el('div', { class: 'dfk-cov-heat' });
+    const neverRoot = el('div');
+    const failRoot = el('div');
+    const neverNote = el('span', { class: 'dfk-muted' });
+    const never = table(neverRoot, { id: id + ':never', search: true, empty: 'Everything known has been used.', columns: [
+      { key: 'kind', label: 'Kind', filter: true },
+      { key: 'name', label: 'Name' },
+      { key: 'section', label: 'Section', filter: true },
+      { key: 'route', label: 'Route' },
+    ]});
+    const failing = table(failRoot, { id: id + ':failing', empty: 'Nothing that was used has failed.', defaultSort: { key: 'failed', dir: 'desc' }, columns: [
+      { key: 'name', label: 'Control' },
+      { key: 'section', label: 'Section', filter: true },
+      { key: 'route', label: 'Route' },
+      { key: 'used', label: 'Used', type: 'number' },
+      { key: 'failed', label: 'Failed', type: 'number' },
+      { key: 'uiPermitted', label: 'UI allowed it', type: 'number' },
+      { key: 'last', label: 'Last error' },
+    ]});
+    const none = el('p', { class: 'dfk-empty', text: 'No coverage recorded yet.' });
+    const body = el('div', null,
+      el('div', { class: 'dfk-bar' }, ...scopes, roleSelect),
+      head, trend,
+      el('h3', { class: 'dfk-h3', text: 'By section' }), heat,
+      el('h3', { class: 'dfk-h3' }, 'Never used ', neverNote), neverRoot,
+      el('h3', { class: 'dfk-h3', text: 'Used but failing' }), failRoot);
+    root.replaceChildren(none, body);
+    const pct = (r) => (r.pct == null ? '—' : r.pct + '%');
+    const stat = (label, r, unit) =>
+      el('div', { class: 'dfk-counter', 'data-level': label.toLowerCase() }, el('b', { text: pct(r) }),
+        el('span', { text: label + ' · ' + (r.total ? r.covered + ' of ' + r.total : r.covered + ' ' + unit + ', total unknown') }));
+    const cell = (r, label) => {
+      const node = el('div', { class: 'dfk-cov-cell', title: label + ': ' + (r.total ? r.covered + ' of ' + r.total : 'none known') });
+      if (r.total) {
+        node.style.setProperty('--dfk-fill', String(Math.max(0.06, (r.pct || 0) / 100)));
+        node.textContent = r.covered + '/' + r.total;
+        if (!r.covered) node.dataset.untouched = '';
+      } else node.textContent = '—';
+      return node;
+    };
+    function draw() {
+      body.hidden = !data;
+      none.hidden = !!data;
+      if (!data) return;
+      for (const b of scopes) b.setAttribute('aria-pressed', String(b.dataset.scope === scope));
+      const from = scope === 'wave' ? data.wave : data.cumulative;
+      scopes[0].textContent = data.wave.name ? 'This wave (' + data.wave.name + ')' : 'This wave';
+      const roles = Object.keys(from.roles || {}).sort();
+      const signature = roles.join('\u0001');
+      if (roleSelect.dataset.v !== signature) {
+        roleSelect.dataset.v = signature;
+        roleSelect.replaceChildren(el('option', { value: '', text: 'Everyone' }), ...roles.map((r) => el('option', { value: r, text: r })));
+      }
+      roleSelect.value = roles.includes(role) ? role : '';
+      const s = (roleSelect.value && from.roles[roleSelect.value]) || from.overall;
+      head.replaceChildren(stat('Pages', s.pages, 'visited'), stat('Controls used', s.controls, 'used'), stat('API endpoints', s.api, 'called'));
+      const points = data.trend || [];
+      trend.hidden = points.length < 2;
+      trend.setAttribute('aria-label', 'Controls used per wave, cumulative: ' + points.map((t) => t.wave + ' ' + (t.cumulative.controls ?? '?') + '%').join(', '));
+      trend.replaceChildren(el('span', { class: 'dfk-muted', text: 'Trend (controls used, all waves so far)' }),
+        ...points.map((t) => {
+          const bar = el('span', { class: 'dfk-cov-bar', title: t.wave + ': ' + (t.cumulative.controls ?? '?') + '% cumulative, ' + (t.controls ?? '?') + '% in the wave' });
+          bar.style.height = Math.max(2, Math.round(((t.cumulative.controls || 0) / 100) * 28)) + 'px';
+          return bar;
+        }),
+        el('span', { class: 'dfk-muted', text: points.length ? (points[0].cumulative.controls ?? '?') + '% → ' + (points[points.length - 1].cumulative.controls ?? '?') + '%' : '' }));
+      heat.replaceChildren(
+        el('div', { class: 'dfk-cov-row dfk-cov-headrow' }, el('span'), el('span', { text: 'Pages' }), el('span', { text: 'Controls' })),
+        ...s.sections.map((x) =>
+          el('div', { class: 'dfk-cov-row', 'data-section': x.section, 'data-untouched': x.untouched ? '' : null },
+            el('span', { class: 'dfk-cov-name' }, x.section, x.untouched ? el('span', { class: 'dfk-chip dfk-cov-flag', text: 'untouched' }) : null),
+            cell(x.pages, 'Pages'), cell(x.controls, 'Controls used'))));
+      never.update(s.neverUsed);
+      neverNote.textContent = s.neverUsedTotal > s.neverUsed.length ? '(first ' + s.neverUsed.length + ' of ' + s.neverUsedTotal + ')' : '';
+      failing.update(s.failing);
+    }
+    draw();
+    return {
+      update(next) {
+        data = next && next.cumulative ? next : null;
+        draw();
+      },
+    };
+  }
+
+  window.DogfoodBoard = { table, findings, timeline, live, coverage, el };
 })();

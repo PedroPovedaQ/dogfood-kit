@@ -94,6 +94,7 @@ Optional fields on `createEmployeeHooks({ ...options, adapter })`:
 | Field | Contract |
 | --- | --- |
 | `readApiHints` | A static string describing the read routes and id conventions workers may use. It sits in the stable prompt prefix. |
+| `coverageHint(role)` | Optional. One or two lines from `coverageHint(score, role)` naming places nobody has used. Shown once at standup, worded as an invitation and never as a task. Leave it out to keep coverage away from the workers. |
 | `standupDigest(role)` | A synchronous string built from an already scoped snapshot: only queue ids and links this role may see. Return an empty string for stale data. It appears once, in the opening message. |
 | `checkHandoff(handoff, { worker })` | Return a unique persisted evidence id (a string) or `null`. Bind the actor and the shift boundary in your adapter and check the exact record and intended transfer. |
 

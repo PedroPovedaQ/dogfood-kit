@@ -23,6 +23,7 @@ First public release.
 - Live view of every worker: CDP screencast, pointer and click overlays, masked typing and step captions (`liveHub`, `relayLive`).
 - "What happened" as a timeline with counters, filters and at most three summary bullets (`timeline`, `summaryBullets`).
 - Bug reports from workers with runner-attached evidence, dedupe, triage and status back to the reporter (`createReports`, `REPORT_BUG_TOOL`), and a findings table with triage on the board.
+- App coverage: pages, controls and API endpoints used, per role, per wave and across waves, with a read-only crawler for the denominator (`createCoverage`, `crawlCoverage`, `coverageReport`, `dogfood-kit coverage crawl|report`) and a board panel with a heatmap, a never-used list and failing controls.
 - A scripted gateway stub for tests and dry runs (`startStub`).
 - `dogfood-kit init` to scaffold a config and a Claude Code skill.
 - TypeScript declarations generated from JSDoc.

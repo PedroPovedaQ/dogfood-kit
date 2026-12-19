@@ -25,6 +25,21 @@ export { board, serveBoard, BOARD_KIT, boardKitTags, cleanWorkers, cleanFindings
 export { liveHub, relayLive, looksSecret, maskTyped } from './live.mjs';
 export { timeline, summaryBullets, cleanTimeline } from './timeline.mjs';
 export { createReports, reportBugTool, similarity, REPORT_BUG_TOOL, REPORT_STATUSES } from './reports.mjs';
+export {
+  createCoverage,
+  coverageReport,
+  scoreCoverage,
+  mergeCoverage,
+  diffUniverse,
+  normalizeUniverse,
+  normalizeRoute,
+  controlKey,
+  coverageHint,
+  crawlCoverage,
+  applyCrawl,
+  cleanCoverage,
+  readWaves,
+} from './coverage.mjs';
 export { browserActions } from './browser.mjs';
 export { matched, panel, survival } from './evaluation.mjs';
 export { validateFinding, render, scorecard } from './evidence.mjs';

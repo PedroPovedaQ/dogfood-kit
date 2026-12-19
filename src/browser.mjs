@@ -38,6 +38,7 @@ const kinds = ['read', 'claim', 'fill', 'act', 'handoff'];
  * @property {(page: any, record: string, identity: string) => Promise<string|null>|string|null} ownership Returns a revision string when this identity owns the record, else null.
  * @property {string} [path]
  * @property {number} [timeout]
+ * @property {any} [coverage] A tracker from `createCoverage().for(...)`: records the pages, controls and API calls used.
  */
 
 /**
@@ -58,6 +59,7 @@ export async function browserActions({
   ownership,
   path = '/',
   timeout = 5000,
+  coverage = null,
 }) {
   identifier(identity);
   const base = new URL(origin);
@@ -111,8 +113,10 @@ export async function browserActions({
     const check = async () => {
       if (!local(page.url()) || (await signedIn(page)) !== identity) throw Error('wrong session');
     };
+    coverage?.attach(page);
     await page.goto(new URL(path, base).href);
     await check();
+    await coverage?.scan(page);
 
     async function perform(decision) {
       const { action, value } = decision;
@@ -148,6 +152,7 @@ export async function browserActions({
         }
         await check();
       }
+      const used = coverage ? await coverage.use(page, target) : null;
       if (fill) {
         await target.fill(value);
         return { record, kind };
@@ -168,6 +173,8 @@ export async function browserActions({
       if (!response) return { error: 'missing response', uncertain: true };
       const status = response.status();
       if (status >= 400 && status < 500) report('HTTP ' + status);
+      if (status >= 400)
+        coverage?.outcome(used, { status, method: c.response.method, route: c.response.path, uiPermitted: status < 500 });
       if (!response.ok()) return { error: 'HTTP ' + status, uncertain: status >= 500 };
       await check();
       if (kind === 'claim') {
@@ -188,7 +195,9 @@ export async function browserActions({
         if (busy) return { error: 'busy' };
         busy = true;
         try {
-          return await perform(decision);
+          const result = await perform(decision);
+          await coverage?.scan(page);
+          return result;
         } catch {
           return { error: 'session or action failed', uncertain: true };
         } finally {

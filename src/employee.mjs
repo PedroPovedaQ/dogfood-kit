@@ -136,6 +136,8 @@ export function createEmployeeHooks({
     firstMessage(ctx) {
       const s = standup();
       const digest = adapter.standupDigest?.(role);
+      // Optional: one or two places nobody has used, so exploring happens by itself and never as a checklist.
+      const unexplored = adapter.coverageHint?.(role);
       st.lastScore = JSON.stringify(s.company || {});
       return `${summary(ctx)}
 Your shift: ${Math.round(
@@ -157,6 +159,10 @@ ${JSON.stringify(s.available ? { company: s.company, yours: s.mine } : {}, null,
 ${
   digest
     ? 'Queue at standup (recheck availability and ownership in the app before acting):\n' + digest + '\n'
+    : ''
+}${
+  unexplored
+    ? 'Not used by anyone so far (only if it fits your work today; this is not a task list):\n' + unexplored + '\n\n'
     : ''
 }Start with Open.`;
     },

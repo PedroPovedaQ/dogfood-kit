@@ -10,9 +10,10 @@ export function buildLocator(page: any, chain: any): any;
 /**
  * The operations for one worker. `identity` = { email, app, tz?, role? } from the run roster, where `app` is 'web'
  * or the name you give your second app; `pageFor(opts)` returns that identity's signed-in page; `api(method, path)`
- * is your restricted GET helper, already bound to the identity.
+ * is your restricted GET helper, already bound to the identity. `coverage` is a tracker from
+ * `createCoverage().for({ worker, role, app })`: pages, controls and API calls are then recorded by themselves.
  */
-export function makeOps({ worker, identity, pageFor, api, snap, text, home, WEB, ALT, nowOffsetMs, onTouch, onStatus, onLog, onPrint, record, live, }: {
+export function makeOps({ worker, identity, pageFor, api, snap, text, home, WEB, ALT, nowOffsetMs, onTouch, onStatus, onLog, onPrint, record, live, coverage, }: {
     worker: any;
     identity: any;
     pageFor: any;
@@ -29,6 +30,7 @@ export function makeOps({ worker, identity, pageFor, api, snap, text, home, WEB,
     onPrint?: () => void;
     record?: () => void;
     live?: any;
+    coverage?: any;
 }): {
     open({ email, opts: o }: {
         email: any;

@@ -1,4 +1,4 @@
-// Renders assets/board.png and assets/board.gif from the live board demo. Needs ffmpeg on the PATH for the GIF.
+// Renders assets/board.png, assets/coverage.png and assets/board.gif from the live board demo. Needs ffmpeg on the PATH for the GIF.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -21,6 +21,7 @@ try {
     await page.waitForTimeout(90);
   }
   await page.screenshot({ path: assets + 'board.png', fullPage: true });
+  await page.locator('section:has(#coverage)').screenshot({ path: assets + 'coverage.png' });
   try {
     execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '7', '-i', join(frames, 'f%03d.png'), '-vf', 'scale=900:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=bayer:bayer_scale=4', assets + 'board.gif']);
   } catch {

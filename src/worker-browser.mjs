@@ -156,6 +156,21 @@ const ACTIONS = new Set([
   'boundingBox',
 ]);
 const CLICKS = new Set(['click', 'dblclick', 'press', 'check', 'uncheck', 'setChecked', 'selectOption']);
+/** Locator actions that count as using a control (coverage). Reads and waits do not. */
+const USES = new Set([
+  'click',
+  'dblclick',
+  'fill',
+  'type',
+  'pressSequentially',
+  'press',
+  'check',
+  'uncheck',
+  'setChecked',
+  'selectOption',
+  'clear',
+  'setInputFiles',
+]);
 const PAGE_ACTS = new Set([
   'goto',
   'reload',
@@ -205,7 +220,8 @@ async function findSnapshot(page, selector, find, max) {
 /**
  * The operations for one worker. `identity` = { email, app, tz?, role? } from the run roster, where `app` is 'web'
  * or the name you give your second app; `pageFor(opts)` returns that identity's signed-in page; `api(method, path)`
- * is your restricted GET helper, already bound to the identity.
+ * is your restricted GET helper, already bound to the identity. `coverage` is a tracker from
+ * `createCoverage().for({ worker, role, app })`: pages, controls and API calls are then recorded by themselves.
  */
 export function makeOps({
   worker,
@@ -224,6 +240,7 @@ export function makeOps({
   onPrint = () => {},
   record = () => {},
   live = null,
+  coverage = null,
 }) {
   if (!NAME_RE.test(worker)) throw new Error('bad worker name');
   // Tell live viewers where the pointer goes and what is typed. Costs nothing when nobody is watching, never
@@ -295,11 +312,21 @@ export function makeOps({
   };
 
   /** API responses a click provoked: a 4xx refusal after the UI let the worker try = a `ui_permitted` candidate. */
-  async function watchRefusals(page, label, fn) {
+  async function watchRefusals(page, label, fn, onFail = null) {
     const refusals = [];
+    const failures = [];
     const pending = [];
     const inspect = async (r) => {
       const st = r.status();
+      if (st >= 400 && r.url().includes('/api/')) {
+        let failed = r.url();
+        try {
+          failed = new URL(r.url()).pathname.replace(/\/\d+(?=\/|$)/g, '/:id');
+        } catch {
+          /* keep */
+        }
+        failures.push({ status: st, method: r.request().method(), route: failed });
+      }
       if (!UI_PERMITTED_STATUSES.has(st) || !r.url().includes('/api/')) return;
       if (r.request().method() === 'GET') return;
       let code = null;
@@ -338,6 +365,11 @@ export function makeOps({
         /* closed */
       }
       const control = String(label || 'control').slice(0, 120);
+      for (const f of failures)
+        onFail?.({
+          ...f,
+          uiPermitted: refusals.some((x) => x.status === f.status && x.method === f.method && x.route === f.route),
+        });
       for (const x of refusals) {
         const symptom = `HTTP ${x.status}${x.code ? ' ' + x.code : ''}`;
         const finding = uiPermittedFinding(worker, symptom, [control, `${x.method} ${x.route}`, symptom]);
@@ -373,6 +405,7 @@ export function makeOps({
       handles.set(h, page);
       onTouch(page);
       await live?.attach?.(page)?.catch?.(() => {});
+      coverage?.attach(page);
       return { ok: true, h, url: page.url(), value: h };
     },
     async page({ h, act, args = [] }) {
@@ -386,6 +419,7 @@ export function makeOps({
           waitUntil: args[1]?.waitUntil || 'load',
           timeout: Math.min(Number(args[1]?.timeout) || 45000, 60000),
         });
+        await coverage?.scan(page);
         return answer(h, null);
       }
       if (act === 'waitForTimeout') {
@@ -487,9 +521,17 @@ export function makeOps({
       )
         throw new Error('that attribute is not available');
       await announce(page, l, act, a, labelOf(chain));
+      // Coverage: which control this is, read before the action (a click may remove it), and how the use ended.
+      const used = coverage && USES.has(act) ? await coverage.use(page, l) : null;
       const value = CLICKS.has(act)
-        ? await watchRefusals(page, labelOf(chain), () => l[act](...a))
+        ? await watchRefusals(
+            page,
+            labelOf(chain),
+            () => l[act](...a),
+            used ? (failure) => coverage.outcome(used, failure) : null
+          )
         : await l[act](...a);
+      if (used) await coverage.scan(page);
       return answer(h, act === 'boundingBox' ? value : value ?? null);
     },
     async snap({ h, sel = 'main', max = 6000, o = {} }) {
@@ -497,6 +539,7 @@ export function makeOps({
       onTouch(page);
       const selector = typeof sel === 'string' ? sel : 'main';
       const limit = Math.min(20000, Math.max(1, Math.trunc(Number(max)) || 6000));
+      await coverage?.scan(page);
       if (o?.find !== undefined) return answer(h, await findSnapshot(page, selector, o.find, limit));
       return answer(h, await snap(page, selector, limit, { full: o === 'full' || o?.full === true }));
     },
