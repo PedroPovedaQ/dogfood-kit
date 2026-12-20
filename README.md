@@ -76,7 +76,7 @@ The [smoke example](examples/smoke.mjs) starts a tiny throwaway app, has a scrip
 ### Add it to your project
 
 ```sh
-pnpm add -D github:PedroPovedaQ/dogfood-kit#v0.1.5 playwright
+pnpm add -D github:PedroPovedaQ/dogfood-kit#v0.1.6 playwright
 pnpm exec playwright install chromium
 pnpm exec dogfood-kit init
 ```

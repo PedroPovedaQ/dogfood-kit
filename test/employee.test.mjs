@@ -359,6 +359,18 @@ test('conclusions and decisions survive compaction, long notes are shortened, an
   const messages = [{ role: 'system', content: 's' }, { role: 'user', content: 'first' }];
   for (let i = 0; i < 9; i++) messages.push({ role: 'assistant', content: '', tool_calls: [{ id: `c${i}`, function: { name: 'browser', arguments: '{}' } }] }, { role: 'tool', tool_call_id: `c${i}`, content: `page ${i}` });
   const compacted = context.compactMessages(messages, ledger, { note: hooks.compactNote });
+  // The opening status may be long (a standup); the repeated one is short, and both end on a whole line.
+  const longStatus = Array.from({ length: 80 }, (_, i) => `line ${String(i).padStart(2, '0')} ${'x'.repeat(40)}`).join('\n');
+  const h2 = createEmployeeHooks({
+    persona: 'lee', home: fresh(t), tenant: 'trial', wave: 'w3', arm: 'B', role: 'clerk', introduction: 'You are Lee.', toolsText: 'Use shift.', company: 'Demo',
+    pack: { policy: 'p', pack: 'j', shift: 's', handoff: 'h' }, standup: () => ({ available: false, reason: 'none' }), adapter: { liveStatus: async () => longStatus },
+  });
+  await h2.prepare();
+  const opening = h2.firstMessage({ calls: 0, turn: 0, signals: {}, ledger: new context.Ledger(6000) }).split('Right now (read from the app a moment ago):\n')[1].split('\n\nStart with Open.')[0];
+  assert.ok(opening.length > 2000 && opening.length <= 3000, `the opening keeps up to 3000 characters (${opening.length})`);
+  assert.match(opening, /x{40}$/, 'cut at the end of a line');
+  const again = h2.onShift({ action: 'choose', pick: 1, candidates: [{ what: 'ticket 11' }] }, { calls: 1, turn: 1, signals: {}, ledger: new context.Ledger(6000) });
+  assert.match(again, /Right now: line 00/);
   const kept = compacted[2].content;
   assert.match(kept, /record it at once with shift "remember"/);
   assert.match(kept, /What you know \(your own conclusions[^\n]*\n- ticket 12 is a refund of \$40\.00; the receipt is attached\n/);

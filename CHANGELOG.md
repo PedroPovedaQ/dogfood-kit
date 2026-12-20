@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.6] - 2026-12-19
+
+### Changed
+
+- The opening status may be longer than the repeated one. `liveStatus` was cut at 1200 characters everywhere, so a standup that listed the team, new work and the worker's unread notifications lost its last lines without anyone noticing. The first read is now kept up to `liveOpenChars` (3000), later reads up to `liveChars` (1200); both are options of `createEmployeeHooks`. A text over the limit is cut at the end of a line, never in the middle of one.
+
 ## [0.1.5] - 2026-12-19
 
 ### Changed

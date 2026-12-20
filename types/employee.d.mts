@@ -1,5 +1,5 @@
 /** standup() returns only this employee's authorized metrics. Clocks are injectable for replay. */
-export function createEmployeeHooks({ persona, home, tenant, wave, arm, image, role, minutes, seconds, budgetCalls, adapter, toolsText, clock, businessNow, formatTime, pack: p, company, standup, introduction, }: {
+export function createEmployeeHooks({ persona, home, tenant, wave, arm, image, role, minutes, seconds, budgetCalls, adapter, toolsText, clock, businessNow, formatTime, pack: p, company, standup, introduction, liveChars, liveOpenChars, }: {
     persona: any;
     home: any;
     tenant: any;
@@ -19,6 +19,8 @@ export function createEmployeeHooks({ persona, home, tenant, wave, arm, image, r
     company: any;
     standup: any;
     introduction: any;
+    liveChars?: number;
+    liveOpenChars?: number;
 }): {
     mode: string;
     /** Added to the runner's message when older steps are dropped. */

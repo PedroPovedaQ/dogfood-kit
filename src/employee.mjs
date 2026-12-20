@@ -85,6 +85,8 @@ export function createEmployeeHooks({
   company,
   standup,
   introduction,
+  liveChars = 1200,
+  liveOpenChars = 3000,
 }) {
   const nbFile = notebook.notebookPath(home, tenant, persona);
   let nb = notebook.startShift(notebook.load(nbFile, { role: role, arm, tenant }), {
@@ -154,11 +156,20 @@ export function createEmployeeHooks({
     return dropped;
   };
   /** The adapter's live line (new work that arrived, with what fits it): read at the start and with each time update. */
+  let liveReads = 0;
+  /** Whole lines up to `max` characters: a status cut in the middle of a line reads as a fact that is not there. */
+  const fitLines = (text, max) => {
+    if (text.length <= max) return text;
+    const cut = text.slice(0, max);
+    const at = cut.lastIndexOf('\n');
+    return at > max / 2 ? cut.slice(0, at) : cut;
+  };
   const refreshLive = async () => {
     if (typeof adapter.liveStatus !== 'function') return '';
     try {
       const text = await adapter.liveStatus(role, { persona });
-      st.live = typeof text === 'string' ? text.trim().slice(0, 1200) : '';
+      // The first read opens the shift (the standup) and may be longer; the repeated ones stay short.
+      st.live = typeof text === 'string' ? fitLines(text.trim(), Math.max(200, liveReads++ === 0 ? liveOpenChars : liveChars)) : '';
     } catch {
       // an unreadable source changes nothing: the last line stands
     }
