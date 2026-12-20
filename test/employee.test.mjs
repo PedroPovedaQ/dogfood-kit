@@ -475,3 +475,38 @@ test('before a shift ends for lack of work the adapter may wait for a reply; the
   plain.onShift({ action: 'idle' }, ctx);
   assert.match(plain.onShift({ action: 'idle' }, ctx), /Understood: write your report next/);
 });
+
+test('an active item the app shows as finished leaves the status line at the next time update', async (t) => {
+  const home = fresh(t);
+  const done = new Set();
+  const asked = [];
+  const hooks = createEmployeeHooks({
+    persona: 'lee', home, tenant: 'trial', wave: 'w3', arm: 'B', role: 'clerk', introduction: 'You are Lee.', toolsText: 'Use shift.', company: 'Demo',
+    pack: { policy: 'p', pack: 'j', shift: 's', handoff: 'h' }, standup: () => ({ available: false, reason: 'none' }),
+    adapter: {
+      verifyOpenItem: async (item, who) => {
+        asked.push([item.record, who.active === true]);
+        if (/ticket 8/.test(item.record)) throw new Error('unreadable');
+        return done.has(item.record.match(/ticket \d+/)?.[0]) ? 'closed by Sam' : null;
+      },
+    },
+  });
+  const ctx = { calls: 0, turn: 0, signals: {}, ledger: { pin() {}, decide() {}, observedIds: new Set() } };
+  await hooks.prepare();
+  hooks.firstMessage(ctx);
+  await hooks.onShift({ action: 'choose', candidates: [{ what: 'ticket 7 refund for the Ortiz order' }], pick: 0 }, ctx);
+  await hooks.onShift({ action: 'choose', candidates: [{ what: 'ticket 8 label to print' }], pick: 0 }, ctx);
+  await hooks.onShift({ action: 'choose', candidates: [{ what: 'ticket 9 call back' }], pick: 0 }, ctx);
+  // Nothing is finished: the update names the active item as before.
+  const before = await hooks.beforeTurn(6, ctx);
+  assert.match(before.push[0].content, /active: ticket 9 call back · waiting: ticket 8 label to print, ticket 7 refund/);
+  assert.doesNotMatch(before.push[0].content, /Finished in the app/);
+  // Someone else closes tickets 9 and 7: both leave, the unreadable one stays and becomes the active item.
+  done.add('ticket 9');
+  done.add('ticket 7');
+  const after = await hooks.beforeTurn(12, ctx);
+  assert.match(after.push[0].content, /active: ticket 8 label to print/);
+  assert.doesNotMatch(after.push[0].content, /waiting:/);
+  assert.match(after.push[0].content, /Finished in the app since you took it \(checked just now; leave it and pick other work\): ticket 9 call back \(closed by Sam\); ticket 7 refund for the Ortiz order \(closed by Sam\)/);
+  assert.ok(asked.every(([, active]) => active), 'the verifier is told the item is an active one');
+});

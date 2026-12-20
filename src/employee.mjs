@@ -129,6 +129,30 @@ export function createEmployeeHooks({
     }
     return closed;
   };
+  /**
+   * The active and waiting items the app shows as finished (someone else closed the thread, the load was cancelled):
+   * dropped from the status line with each time update, so a worker is not sent back to work that is done. The
+   * adapter's verifier gets `{ record: <the item's text> }` and `active: true` in its context; an unreadable source
+   * proves nothing and the item stays.
+   */
+  const refreshActive = async () => {
+    if (typeof adapter.verifyOpenItem !== 'function') return [];
+    const dropped = [];
+    for (const what of [st.active, ...st.waiting].filter(Boolean)) {
+      let fact = null;
+      try {
+        fact = await adapter.verifyOpenItem({ record: what }, { persona, role, active: true });
+      } catch {
+        fact = null;
+      }
+      if (!fact) continue;
+      dropped.push(`${String(what).slice(0, 70)}${typeof fact === 'string' ? ` (${fact.slice(0, 120)})` : ''}`);
+      if (st.active === what) st.active = null;
+      else st.waiting = st.waiting.filter((x) => x !== what);
+    }
+    if (!st.active && st.waiting.length) st.active = st.waiting.shift();
+    return dropped;
+  };
   /** The adapter's live line (new work that arrived, with what fits it): read at the start and with each time update. */
   const refreshLive = async () => {
     if (typeof adapter.liveStatus !== 'function') return '';
@@ -266,18 +290,25 @@ ${
         const score = JSON.stringify(s.company || {});
         const changed = s.available && score !== st.lastScore;
         st.lastScore = score;
-        const update = (live) => {
+        const update = (live, finished = []) => {
           out.push.push({
             role: 'user',
             content:
               summary(ctx) +
+              (finished.length
+                ? `\nFinished in the app since you took it (checked just now; leave it and pick other work): ${finished.join('; ')}`
+                : '') +
               (changed ? `\nScorecard now: ${JSON.stringify({ company: s.company, yours: s.mine })}` : '') +
               (live ? `\nRight now: ${live}` : ''),
           });
           return out;
         };
-        // With a live line the update waits for the adapter's read (a Promise); without one it stays synchronous.
-        return typeof adapter.liveStatus === 'function' ? refreshLive().then(update) : update('');
+        // With a live line or a verifier the update waits for the adapter's reads (a Promise); without them it stays synchronous.
+        const verifies = typeof adapter.verifyOpenItem === 'function' && (st.active || st.waiting.length);
+        if (typeof adapter.liveStatus !== 'function' && !verifies) return update('');
+        return (verifies ? refreshActive() : Promise.resolve([])).then((finished) =>
+          (typeof adapter.liveStatus === 'function' ? refreshLive() : Promise.resolve('')).then((live) => update(live, finished))
+        );
       }
       return out;
     },

@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.5] - 2026-12-19
+
+### Changed
+
+- The status line drops work that is finished. With each time update the runner asks `verifyOpenItem` about the worker's active and waiting items (context `active: true`, `item.record` = the worker's words for the item). One the app shows as finished (a colleague closed the thread, the load was cancelled) leaves the line, the next waiting item becomes the active one, and the update says "Finished in the app since you took it". Before, a claimed item stayed "active" for the whole shift and the worker kept going back to it. An unreadable source proves nothing: the item stays.
+
 ## [0.1.4] - 2026-12-19
 
 ### Added
