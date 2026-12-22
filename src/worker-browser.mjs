@@ -90,15 +90,24 @@ const reOf = (v) =>
     ? new RegExp(v.__re.slice(0, 500), String(v.flags || '').replace(/[^gimsuy]/g, ''))
     : v;
 /** Locator options: plain values only (RegExp for name / hasText, a nested chain for has / hasNot). */
-function opts(o, page) {
+const TEXT_OPTIONS = new Set(['name', 'hasText', 'hasNotText']);
+const isText = (v) => typeof v === 'string' || v instanceof RegExp;
+function opts(o, page, m) {
   if (!o || typeof o !== 'object' || Array.isArray(o)) return o;
   const out = {};
   for (const [k, v] of Object.entries(o)) {
     if (['has', 'hasNot'].includes(k) && v && v.__chain) out[k] = buildLocator(page, v.__chain);
     else out[k] = reOf(v);
+    // A null / undefined name reaches Playwright's selector escaping and fails with "reading 'unicode'" (FleetSuite
+    // F476): say which option was empty instead.
+    if (TEXT_OPTIONS.has(k) && !isText(out[k])) {
+      throw new Error(`${m}(...) option ${k} must be a string or a RegExp, got ${out[k] === null ? 'null' : typeof out[k]}`);
+    }
   }
   return out;
 }
+/** The first argument of these is the text / role / test id they match. */
+const TEXT_FIRST = new Set(['getByRole', 'getByLabel', 'getByText', 'getByTestId', 'getByPlaceholder', 'getByAltText', 'getByTitle']);
 const BUILD = new Set([
   'getByRole',
   'getByLabel',
@@ -124,9 +133,12 @@ export function buildLocator(page, chain) {
       x && x.__chain
         ? buildLocator(page, x.__chain)
         : x && typeof x === 'object' && !x.__re
-        ? opts(x, page)
+        ? opts(x, page, step.m)
         : reOf(x)
     );
+    if (TEXT_FIRST.has(step.m) && !isText(a[0])) {
+      throw new Error(`${step.m}() needs a string or a RegExp first, got ${a[0] === null ? 'null' : typeof a[0]}`);
+    }
     if (step.m === 'locator' && typeof a[0] === 'string' && /^(xpath=|javascript:|_react=|_vue=)/i.test(a[0]))
       throw new Error('that selector engine is not available');
     l = l[step.m](...a);
